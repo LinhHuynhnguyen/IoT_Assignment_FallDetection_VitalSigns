@@ -68,17 +68,23 @@ void task_read_vitals(void *pvParameters) {
     Serial.println("[MAX30102] Initializing...");
 
     bool ok = false;
-    if (xSemaphoreTake(xI2CMutex, pdMS_TO_TICKS(500)) == pdTRUE) {
-        ok = particleSensor.begin(Wire, I2C_SPEED_FAST);
-        if (ok) {
-            // LED 0x1F (~6 mA), trung bình 4 mẫu, chế độ Red+IR, 400 Hz -> ~100 Hz hiệu dụng
-            particleSensor.setup(0x1F, 4, 2, 400, 411, 4096);
-            // Red và IR cùng độ sáng để tỉ số Red/IR không bị lệch
-            particleSensor.setPulseAmplitudeRed(0x1F);
-            particleSensor.setPulseAmplitudeIR(0x1F);
-            particleSensor.setPulseAmplitudeGreen(0);
+    for (int attempt = 1; attempt <= SENSOR_INIT_RETRIES && !ok; attempt++) {
+        if (xSemaphoreTake(xI2CMutex, pdMS_TO_TICKS(500)) == pdTRUE) {
+            ok = particleSensor.begin(Wire, I2C_SPEED_FAST);
+            if (ok) {
+                // LED 0x1F (~6 mA), trung bình 4 mẫu, chế độ Red+IR, 400 Hz -> ~100 Hz hiệu dụng
+                particleSensor.setup(0x1F, 4, 2, 400, 411, 4096);
+                // Red và IR cùng độ sáng để tỉ số Red/IR không bị lệch
+                particleSensor.setPulseAmplitudeRed(0x1F);
+                particleSensor.setPulseAmplitudeIR(0x1F);
+                particleSensor.setPulseAmplitudeGreen(0);
+            }
+            xSemaphoreGive(xI2CMutex);
         }
-        xSemaphoreGive(xI2CMutex);
+        if (!ok) {
+            Serial.printf("[MAX30102] Khong tim thay, thu lai %d/%d\n", attempt, SENSOR_INIT_RETRIES);
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
     }
     if (!ok) {
         Serial.println("[MAX30102] Was not found. Please check wiring/power.");

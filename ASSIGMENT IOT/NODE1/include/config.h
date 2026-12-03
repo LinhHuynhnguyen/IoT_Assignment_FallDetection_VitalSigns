@@ -17,8 +17,18 @@
 #define USE_FAKE_DATA 0
 
 // ---------- I2C ----------
+#ifdef BOARD_C3_SUPERMINI
+// ESP32-C3 Super Mini: chân ghi số 4 (SDA) và 3 (SCL) trên board
+#define I2C_SDA_PIN 4
+#define I2C_SCL_PIN 3
+#else
+// YoloUNO
 #define I2C_SDA_PIN 11
 #define I2C_SCL_PIN 12
+#endif
+
+// Số lần thử khởi tạo cảm biến (cách nhau 1 s) trước khi bỏ cuộc
+#define SENSOR_INIT_RETRIES 5
 
 // ---------- MAX30102 ----------
 #define FINGER_IR_THRESHOLD 50000   // IR dưới mức này = không có ngón tay
@@ -37,6 +47,13 @@
 // ---------- Chế độ in Serial ----------
 // 0 = log trạng thái dễ đọc (mặc định)
 // 1 = in "ms,ax,ay,az,svm" mỗi mẫu 50 Hz để vẽ đồ thị (dùng tools/plot_svm.py)
-#define SERIAL_OUTPUT_MODE 0
+// 2 = thu dữ liệu có nhãn cho TinyML: in "time,ax,ay,az,label"
+#define SERIAL_OUTPUT_MODE 1
+
+// ---------- Cách quyết định ngã ----------
+// 0 = chỉ dùng ngưỡng (thuật toán 3 pha hiện tại)
+// 1 = chỉ dùng TinyML
+// 2 = chạy cả hai, ngưỡng quyết định, TinyML chỉ in log để so sánh
+#define FALL_MODE 0
 
 #endif
