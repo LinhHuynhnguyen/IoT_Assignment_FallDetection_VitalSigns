@@ -1,4 +1,5 @@
 #include "web_server.h"
+#include "local_alert.h"
 #include <WiFi.h>
 #include <WebServer.h>
 
@@ -75,19 +76,13 @@ void setupServer() {
     server.on("/", []() { server.send(200, "text/html", getDashboardHTML()); });
     server.on("/settings", []() { server.send(200, "text/html", getSettingsHTML()); });
     server.on("/sensors", []() {
-        String json = "{\"hr\":" + String(glob_hr) + ",\"spo2\":" + String(glob_spo2) +
-                      ",\"fall\":" + String(glob_is_fall ? "true" : "false") + "}";
+        const Node1Snapshot snapshot = readNode1Snapshot();
+        String json = "{\"hr\":" + String(snapshot.hr) + ",\"spo2\":" + String(snapshot.spo2) +
+                      ",\"fall\":" + String(snapshot.is_fall ? "true" : "false") + "}";
         server.send(200, "application/json", json);
     });
-    // server.on("/toggle", []() {
-    //     glob_buzzer_state = !glob_buzzer_state;
-    //     server.send(200, "text/plain", "OK");
-    // });
-
-
     server.on("/toggle", []() {
-        glob_buzzer_state = !glob_buzzer_state;
-        glob_buzzer_muted = !glob_buzzer_state; // Tắt còi thì bật cờ khóa tiếng luôn
+        toggleManualBuzzer();
         server.send(200, "text/plain", "OK");
     });
 

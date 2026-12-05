@@ -24,8 +24,7 @@ static uint32_t last_seq = 0;
 static uint32_t lost_packets = 0;
 
 static bool checkEspNowSeq(uint32_t seq, unsigned long now_ms) {
-    constexpr unsigned long seq_reset_timeout_ms = 5000;
-    if (!has_last_seq || now_ms - glob_last_seen_ms >= seq_reset_timeout_ms) {
+    if (!has_last_seq || now_ms - glob_last_seen_ms >= NODE1_TIMEOUT_MS) {
         has_last_seq = true;
         last_seq = seq;
         return true;
@@ -52,6 +51,7 @@ static void OnDataRecv(const uint8_t * /*mac*/, const uint8_t *incomingData, int
             return;
         }
 
+        portENTER_CRITICAL(&glob_alert_mux);
         glob_hr = pkt.hr;
         glob_spo2 = pkt.spo2;
         glob_is_fall = pkt.fall;
@@ -61,6 +61,7 @@ static void OnDataRecv(const uint8_t * /*mac*/, const uint8_t *incomingData, int
             glob_spo2 = 0;
         }
         glob_last_seen_ms = now_ms; // Cập nhật thời điểm nhận tin cuối
+        portEXIT_CRITICAL(&glob_alert_mux);
         if (rx_log_queue != nullptr) {
             const RxLogEntry entry{pkt, lost_packets};
             xQueueSend(rx_log_queue, &entry, 0);

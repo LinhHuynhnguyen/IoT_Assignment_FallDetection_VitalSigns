@@ -4,5 +4,8 @@
 #include "global.h"
 
 #define BUZZER_PIN 41
+void setManualBuzzer(bool enabled);
+void toggleManualBuzzer();
+bool isBuzzerOn();
 void task_local_alert(void *pvParameters);
 #endif
