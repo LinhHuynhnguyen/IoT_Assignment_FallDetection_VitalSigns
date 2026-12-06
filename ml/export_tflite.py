@@ -57,6 +57,7 @@ def main():
 
 #define MODEL_WINDOW_SIZE   {config.WINDOW_SIZE}
 #define MODEL_NUM_LABELS    {len(config.LABELS)}
+#define MODEL_NUM_CHANNELS  {config.NUM_CHANNELS}   // ax, ay (tru TB cua so), az (tru TB), svm goc
 #define MODEL_SAMPLE_RATE   {config.SAMPLE_RATE_HZ}
 #define MODEL_NORM_SCALE    {config.NORM_SCALE}f   // x_norm = x_g / NORM_SCALE
 #define MODEL_INPUT_SCALE   {float(in_scale)!r}f

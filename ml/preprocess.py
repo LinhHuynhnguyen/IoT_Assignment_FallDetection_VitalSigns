@@ -9,6 +9,14 @@ import numpy as np
 import config
 
 
+def crop_around_peak(arr):
+    """Giữ đoạn quanh đỉnh SVM (cú va đập) của một file fall."""
+    svm = np.linalg.norm(arr, axis=1)
+    k = int(svm.argmax())
+    half = int(config.FALL_CROP_SEC * config.SAMPLE_RATE_HZ)
+    return arr[max(0, k - half):k + half]
+
+
 def load_csvs():
     """Trả về list (tên_file, mảng (n,3) đơn vị g, chỉ số nhãn)."""
     files = sorted(glob.glob(os.path.join(config.DATA_DIR, "*.csv")))
@@ -25,19 +33,30 @@ def load_csvs():
                 except ValueError:
                     continue
                 label = r[4]
-        if len(rows) < config.WINDOW_SIZE:
-            print(f"[preprocess] bo qua {os.path.basename(path)}: qua ngan ({len(rows)} mau)")
+        arr = np.array(rows, dtype=np.float32)
+        if label == "fall":
+            arr = crop_around_peak(arr)
+        if len(arr) < config.WINDOW_SIZE:
+            print(f"[preprocess] bo qua {os.path.basename(path)}: qua ngan ({len(arr)} mau)")
             continue
-        recordings.append((os.path.basename(path), np.array(rows, dtype=np.float32),
-                           config.LABELS.index(label)))
+        recordings.append((os.path.basename(path), arr, config.LABELS.index(label)))
     return recordings
 
 
 def make_windows(arr):
-    """Cắt (n,3) thành (N, WINDOW_SIZE, 3), bước STEP_SIZE, đã chuẩn hóa."""
+    """Cắt (n,3) thành (N, WINDOW_SIZE, NUM_CHANNELS), bước STEP_SIZE.
+
+    Mỗi cửa sổ gồm 4 kênh, rồi chia cho NORM_SCALE:
+      - ax, ay, az đã trừ trung bình của chính cửa sổ đó (bỏ trọng lực, nên không
+        phụ thuộc hướng đeo)
+      - SVM = sqrt(ax^2 + ay^2 + az^2) tính từ giá trị gốc (cũng không phụ thuộc hướng)
+    """
     out = [arr[i:i + config.WINDOW_SIZE]
            for i in range(0, len(arr) - config.WINDOW_SIZE + 1, config.STEP_SIZE)]
-    return np.stack(out) / config.NORM_SCALE
+    w = np.stack(out)                                   # (N, WINDOW_SIZE, 3), đơn vị g
+    svm = np.linalg.norm(w, axis=2, keepdims=True)      # (N, WINDOW_SIZE, 1)
+    acc = w - w.mean(axis=1, keepdims=True)             # bỏ trọng lực theo từng cửa sổ
+    return np.concatenate([acc, svm], axis=2) / config.NORM_SCALE
 
 
 def split_files(recordings):
@@ -57,7 +76,7 @@ def split_files(recordings):
 
 def _to_xy(recordings):
     if not recordings:
-        return (np.zeros((0, config.WINDOW_SIZE, 3), np.float32), np.zeros((0,), np.int64))
+        return (np.zeros((0, config.WINDOW_SIZE, config.NUM_CHANNELS), np.float32), np.zeros((0,), np.int64))
     xs, ys = [], []
     for _, arr, y in recordings:
         w = make_windows(arr)

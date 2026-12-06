@@ -54,6 +54,6 @@
 // 0 = chỉ dùng ngưỡng (thuật toán 3 pha hiện tại)
 // 1 = chỉ dùng TinyML
 // 2 = chạy cả hai, ngưỡng quyết định, TinyML chỉ in log để so sánh
-#define FALL_MODE 0
+#define FALL_MODE 2
 
 #endif

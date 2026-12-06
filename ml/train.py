@@ -16,7 +16,7 @@ from preprocess import get_dataset
 def build_model():
     """Model nhỏ để vừa ESP32-S3 (vài nghìn tham số)."""
     model = keras.Sequential([
-        layers.Input(shape=(config.WINDOW_SIZE, 3)),
+        layers.Input(shape=(config.WINDOW_SIZE, config.NUM_CHANNELS)),
         layers.Conv1D(16, 5, activation="relu"),
         layers.MaxPooling1D(2),
         layers.Conv1D(32, 5, activation="relu"),

@@ -15,7 +15,7 @@ import serial # pip install pyserial
 import config
 
 # Phím gửi cho firmware
-KEYS = {"walk" : "w", "sit" : "s", "stand_up" : "u", "fall" : "f"}
+KEYS = {"walk" : "w", "idle" : "i", "transition" : "t", "fall" : "f"}
 STOP_KEY = "x"
 
 def parse_args():

@@ -136,8 +136,8 @@ void task_fall_detection(void *pvParameters) {
         while(Serial.available()) {
             switch(Serial.read()) {
                 case 'w': cur_label = "walk"; break;
-                case 's': cur_label = "sit"; break;
-                case 'u': cur_label = "stand_up"; break;
+                case 'i': cur_label = "idle"; break;
+                case 't': cur_label = "transition"; break;
                 case 'f': cur_label = "fall"; break;
                 case 'x': cur_label = nullptr; break;
             }

@@ -78,7 +78,7 @@ File CSV, một dòng mỗi mẫu, đơn vị gia tốc là g, lấy mẫu 50 Hz
 time,ax,ay,az,label
 ```
 
-Nhãn (4 lớp): `walk` (đi bộ), `sit` (ngồi), `stand_up` (đứng lên), `fall` (ngã). Đã bỏ `lie_down` và `stairs`.
+Nhãn (4 lớp): `walk` (đi bộ), `idle` (đứng/cầm yên), `transition` (chuyển tư thế: ngồi xuống, đứng lên), `fall` (ngã). Đã bỏ `lie_down`, `stairs`; gộp `sit` + `stand_up` thành `transition`.
 
 Lưu vào `ml/data/`, đặt tên có nhãn, người thu và số thứ tự, ví dụ `fall_A_01.csv`.
 
@@ -99,3 +99,4 @@ Lưu vào `ml/data/`, đặt tên có nhãn, người thu và số thứ tự, v
 |---|---|---|
 | 21/11/2026 | Tạo tài liệu; struct ESP-NOW đổi sang `{hr, spo2, fall, valid, seq}` | A |
 | 01/12/2026 | Nhãn dữ liệu huấn luyện giảm từ 6 xuống 4 (bỏ `lie_down`, `stairs`) | A |
+| 05/12/2026 | Nhãn đổi thành `walk`, `idle`, `transition`, `fall` (gộp `sit` + `stand_up`, thêm `idle`) | A |

@@ -19,7 +19,7 @@ IMPACT_G = 1.80
 
 def threshold_predict(X):
     """Cách ngưỡng đơn giản trên cửa sổ: có đáy < FREEFALL_G rồi đỉnh >= IMPACT_G sau đó."""
-    svm = np.linalg.norm(X * config.NORM_SCALE, axis=2)   # (N, WINDOW_SIZE)
+    svm = X[:, :, 3] * config.NORM_SCALE   # kenh SVM, doi lai don vi g: (N, WINDOW_SIZE)
     pred = []
     for s in svm:
         low = np.where(s <= FREEFALL_G)[0]
@@ -46,7 +46,7 @@ def main():
     model = keras.models.load_model(config.MODEL_KERAS)
     y_pred = model.predict(X_test, verbose=0).argmax(axis=1)
 
-    print(f"\nAccuracy (6 lop): {(y_pred == y_test).mean():.3f}\n")
+    print(f"\nAccuracy ({len(config.LABELS)} lop): {(y_pred == y_test).mean():.3f}\n")
     labels = list(range(len(config.LABELS)))
     print(classification_report(y_test, y_pred, labels=labels,
                                 target_names=config.LABELS, zero_division=0))
@@ -58,7 +58,7 @@ def main():
     plt.tight_layout()
     plt.savefig(os.path.join(config.OUTPUT_DIR, "confusion_matrix.png"), dpi=150)
 
-    print("So sanh ngã / không ngã (cửa sổ):")
+    print("So sanh nga / khong nga (theo cua so):")
     truth = y_test == FALL
     binary_report("AI", truth, y_pred == FALL)
     binary_report("Nguong", truth, threshold_predict(X_test))

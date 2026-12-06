@@ -68,7 +68,7 @@ void task_tinyml(void *pvParameters) {
     TfLiteTensor *input = interpreter.input(0);
     TfLiteTensor *output = interpreter.output(0);
     if (input->type != kTfLiteInt8 ||
-        input->bytes != (size_t)(MODEL_WINDOW_SIZE * 3)) {
+        input->bytes != (size_t)(MODEL_WINDOW_SIZE * MODEL_NUM_CHANNELS)) {
         Serial.printf("[TINYML] Input khong khop: type=%d bytes=%u\n",
                       input->type, (unsigned)input->bytes);
         vTaskDelete(NULL);
@@ -103,15 +103,29 @@ void task_tinyml(void *pvParameters) {
         portEXIT_CRITICAL(&ring_mux);
         if (!ready) continue;   // chưa đủ 1 cửa sổ
 
-        // 4. Chuẩn hóa rồi lượng tử hóa int8 (giống preprocess.py + export_tflite.py)
+        // 4. Tạo 4 kênh giống ml/preprocess.py rồi lượng tử hóa int8:
+        //    kênh 0-2 = ax, ay, az trừ trung bình của cả cửa sổ (bỏ trọng lực)
+        //    kênh 3   = SVM tính từ giá trị gốc
+        //    tất cả chia cho MODEL_NORM_SCALE
+        float mean[3] = {0, 0, 0};
+        for (int i = 0; i < MODEL_WINDOW_SIZE; i++) {
+            for (int k = 0; k < 3; k++) mean[k] += win[i][k];
+        }
+        for (int k = 0; k < 3; k++) mean[k] /= MODEL_WINDOW_SIZE;
+
         int8_t *in = input->data.int8;
         for (int i = 0; i < MODEL_WINDOW_SIZE; i++) {
-            for (int k = 0; k < 3; k++) {
-                float x = win[i][k] / MODEL_NORM_SCALE;
+            float ch[MODEL_NUM_CHANNELS];
+            ch[0] = win[i][0] - mean[0];
+            ch[1] = win[i][1] - mean[1];
+            ch[2] = win[i][2] - mean[2];
+            ch[3] = sqrtf(win[i][0] * win[i][0] + win[i][1] * win[i][1] + win[i][2] * win[i][2]);
+            for (int k = 0; k < MODEL_NUM_CHANNELS; k++) {
+                float x = ch[k] / MODEL_NORM_SCALE;
                 int q = (int)roundf(x / MODEL_INPUT_SCALE) + MODEL_INPUT_ZP;
                 if (q < -128) q = -128;
                 if (q > 127) q = 127;
-                in[i * 3 + k] = (int8_t)q;
+                in[i * MODEL_NUM_CHANNELS + k] = (int8_t)q;
             }
         }
 
