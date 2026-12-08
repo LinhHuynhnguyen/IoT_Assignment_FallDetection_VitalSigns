@@ -1,5 +1,6 @@
 // src/espnow_sender.cpp
 #include "espnow_sender.h"
+#include <esp_err.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <esp_idf_version.h>
@@ -25,10 +26,22 @@ static bool isBroadcast(const uint8_t *mac) {
 void task_espnow_send(void *pvParameters) {
     WiFi.mode(WIFI_STA); // Bắt buộc bật chế độ STA để dùng ESP-NOW
     WiFi.disconnect();
-    esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE); // phải trùng kênh Node 2
+    esp_err_t chErr = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE); // phải trùng kênh Node 2
 
     Serial.print("[ESPNOW] MAC Node 1: ");
     Serial.println(WiFi.macAddress());
+
+    // Kiểm tra kênh thật sự đang dùng (để chắc lệnh đặt kênh có tác dụng)
+    uint8_t curCh = 0;
+    wifi_second_chan_t curSec;
+    const esp_err_t getChErr = esp_wifi_get_channel(&curCh, &curSec);
+    Serial.printf("[ESPNOW] channel requested=%u actual=%u set=%s (%d) get=%s (%d)\n",
+                  ESPNOW_CHANNEL, curCh, esp_err_to_name(chErr), (int)chErr,
+                  esp_err_to_name(getChErr), (int)getChErr);
+    if (chErr != ESP_OK || getChErr != ESP_OK || curCh != ESPNOW_CHANNEL) {
+        vTaskDelete(NULL);
+        return;
+    }
 
     if (esp_now_init() != ESP_OK) {
         Serial.println("[ESPNOW] Error initializing ESP-NOW");
@@ -38,11 +51,17 @@ void task_espnow_send(void *pvParameters) {
 
     esp_now_peer_info_t peerInfo = {};
     memcpy(peerInfo.peer_addr, node2_mac_addr, 6);
+    peerInfo.ifidx = WIFI_IF_STA;
     peerInfo.channel = ESPNOW_CHANNEL;
     peerInfo.encrypt = false;
-    if (esp_now_add_peer(&peerInfo) != ESP_OK) {
-        Serial.println("[ESPNOW] Failed to add peer");
+    const esp_err_t peerErr = esp_now_add_peer(&peerInfo);
+    const uint8_t *mac = peerInfo.peer_addr;
+    Serial.printf("[ESPNOW] esp_now_add_peer dst=%02X:%02X:%02X:%02X:%02X:%02X result=%s (%d)\n",
+                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+                  esp_err_to_name(peerErr), (int)peerErr);
+    if (peerErr != ESP_OK) {
         vTaskDelete(NULL);
+        return;
     }
     if (isBroadcast(node2_mac_addr)) {
         Serial.println("[ESPNOW] Dang gui BROADCAST (chua dat MAC Node 2 trong config.h)");
@@ -73,8 +92,10 @@ void task_espnow_send(void *pvParameters) {
         if (got) {
             pkt.seq = seq++;
             esp_err_t r = esp_now_send(node2_mac_addr, (uint8_t *)&pkt, sizeof(pkt));
-            Serial.printf("[ESPNOW] TX seq=%lu hr=%u spo2=%u fall=%u valid=%u -> %s (ok=%lu fail=%lu)\n",
-                          (unsigned long)pkt.seq, pkt.hr, pkt.spo2, pkt.fall, pkt.valid,
+            uint8_t ch = 0; wifi_second_chan_t sc;
+            esp_wifi_get_channel(&ch, &sc);
+            Serial.printf("[ESPNOW] TX seq=%lu hr=%u spo2=%u fall=%u valid=%u ch=%u -> %s (ok=%lu fail=%lu)\n",
+                          (unsigned long)pkt.seq, pkt.hr, pkt.spo2, pkt.fall, pkt.valid, ch,
                           r == ESP_OK ? "queued" : "ERR",
                           (unsigned long)sent_ok, (unsigned long)sent_fail);
             last_fall = pkt.fall;

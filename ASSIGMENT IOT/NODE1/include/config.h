@@ -3,11 +3,13 @@
 #define __CONFIG_H__
 
 // ---------- ESP-NOW ----------
-// MAC của Node 2. Hiện để broadcast (FF:..:FF) để test; khi có board thật của B
-// thì thay bằng MAC in ra từ Node 2.
-#define NODE2_MAC {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+// MAC STA của Node 2 (board COM4: 10:20:BA:06:57:C4, do Node 2 in ra khi khởi động).
+// Muốn thử broadcast thì đổi thành {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}.
+#define NODE2_MAC {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}  // TẠM: broadcast để thử. MAC thật Node 2 (COM4) = 10:20:BA:06:57:C4
 
-// Kênh WiFi dùng cho ESP-NOW. PHẢI trùng kênh Node 2 (và router nếu Node 2 nối WiFi).
+// Kênh WiFi dùng cho ESP-NOW. PHẢI trùng kênh Node 2.
+// Node 2 chưa nối router (chỉ phát AP) -> kênh 1.
+// Khi Node 2 nối router thì kênh theo router: Node 2 in "[WiFi] Router channel: N", đổi số này thành N.
 #define ESPNOW_CHANNEL 1
 
 // Chu kỳ gửi gói bình thường (ms). Hợp đồng: 1-2 s. Sự kiện ngã gửi ngay.
@@ -48,12 +50,12 @@
 // 0 = log trạng thái dễ đọc (mặc định)
 // 1 = in "ms,ax,ay,az,svm" mỗi mẫu 50 Hz để vẽ đồ thị (dùng tools/plot_svm.py)
 // 2 = thu dữ liệu có nhãn cho TinyML: in "time,ax,ay,az,label"
-#define SERIAL_OUTPUT_MODE 1
+#define SERIAL_OUTPUT_MODE 0
 
 // ---------- Cách quyết định ngã ----------
 // 0 = chỉ dùng ngưỡng (thuật toán 3 pha hiện tại)
 // 1 = chỉ dùng TinyML
 // 2 = chạy cả hai, ngưỡng quyết định, TinyML chỉ in log để so sánh
-#define FALL_MODE 2
+#define FALL_MODE 0
 
 #endif

@@ -1,4 +1,4 @@
-// src/espnow_receiver.cpp
+    // src/espnow_receiver.cpp
 #include "espnow_receiver.h"
 #include <esp_err.h>
 #include <esp_now.h>
@@ -16,8 +16,11 @@ static_assert(sizeof(SensorPacket) == 8, "ESP-NOW sensor packet must be 8 bytes"
 typedef struct {
     SensorPacket packet;
     uint32_t lost;
+    uint8_t source_mac[6];
 } RxLogEntry;
 
+volatile uint32_t espnow_rx_cb_count = 0;  // DEBUG: so lan callback nhan duoc goi (ke ca goi sai do dai)
+volatile int espnow_rx_last_len = -1;
 static QueueHandle_t rx_log_queue = nullptr;
 static bool has_last_seq = false;
 static uint32_t last_seq = 0;
@@ -42,7 +45,9 @@ static bool checkEspNowSeq(uint32_t seq, unsigned long now_ms) {
 }
 
 // Callback nhận gói theo API của framework ESP32 đang dùng.
-static void OnDataRecv(const uint8_t * /*mac*/, const uint8_t *incomingData, int len) {
+static void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
+    espnow_rx_cb_count++;
+    espnow_rx_last_len = len;
     if (len == sizeof(SensorPacket)) {
         SensorPacket pkt;
         memcpy(&pkt, incomingData, sizeof(pkt));
@@ -63,7 +68,8 @@ static void OnDataRecv(const uint8_t * /*mac*/, const uint8_t *incomingData, int
         glob_last_seen_ms = now_ms; // Cập nhật thời điểm nhận tin cuối
         portEXIT_CRITICAL(&glob_alert_mux);
         if (rx_log_queue != nullptr) {
-            const RxLogEntry entry{pkt, lost_packets};
+            RxLogEntry entry{pkt, lost_packets, {}};
+            memcpy(entry.source_mac, mac, sizeof(entry.source_mac));
             xQueueSend(rx_log_queue, &entry, 0);
         }
     }
@@ -102,7 +108,9 @@ void logEspNowRx() {
 
     RxLogEntry entry;
     while (xQueueReceive(rx_log_queue, &entry, 0) == pdTRUE) {
-        Serial.printf("[ESP-NOW RX] seq=%lu lost=%lu hr=%u spo2=%u fall=%u valid=%u\n",
+        const uint8_t *mac = entry.source_mac;
+        Serial.printf("[ESP-NOW RX] src=%02X:%02X:%02X:%02X:%02X:%02X seq=%lu lost=%lu hr=%u spo2=%u fall=%u valid=%u\n",
+                      mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
                       static_cast<unsigned long>(entry.packet.seq),
                       static_cast<unsigned long>(entry.lost),
                       static_cast<unsigned int>(entry.packet.hr),
