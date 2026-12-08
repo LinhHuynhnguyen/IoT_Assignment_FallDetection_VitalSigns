@@ -8,6 +8,13 @@
 
 static volatile uint32_t sent_ok = 0;
 static volatile uint32_t sent_fail = 0;
+static volatile uint32_t fail_streak = 0;   // số gói liên tiếp không có ACK (dùng để tự dò kênh)
+
+// Tự dò kênh: gửi riêng mà liên tiếp HOP_AFTER_FAILS gói không có ACK thì nhảy sang kênh kế tiếp (1..13).
+// Node 2 đi theo kênh router nên kênh có thể khác ESPNOW_CHANNEL; khi có ACK thì giữ kênh đó.
+#define HOP_AFTER_FAILS 3
+#define HOP_PERIOD_MS   200   // chu kỳ gửi khi đang dò kênh (nhanh hơn bình thường)
+#define MAX_CHANNEL     13
 
 // Chữ ký callback gửi đổi từ ESP-IDF 5.5 (Arduino core 3.3+)
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
@@ -15,7 +22,8 @@ static void onDataSent(const wifi_tx_info_t *info, esp_now_send_status_t status)
 #else
 static void onDataSent(const uint8_t *mac, esp_now_send_status_t status) {
 #endif
-    if (status == ESP_NOW_SEND_SUCCESS) sent_ok++; else sent_fail++;
+    if (status == ESP_NOW_SEND_SUCCESS) { sent_ok++; fail_streak = 0; }
+    else { sent_fail++; fail_streak++; }
 }
 
 static bool isBroadcast(const uint8_t *mac) {
@@ -26,6 +34,7 @@ static bool isBroadcast(const uint8_t *mac) {
 void task_espnow_send(void *pvParameters) {
     WiFi.mode(WIFI_STA); // Bắt buộc bật chế độ STA để dùng ESP-NOW
     WiFi.disconnect();
+    WiFi.setTxPower(WIFI_POWER_8_5dBm); // C3 Super Mini: cong suat mac dinh de loi phat, ha xuong cho on dinh
     esp_err_t chErr = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE); // phải trùng kênh Node 2
 
     Serial.print("[ESPNOW] MAC Node 1: ");
@@ -52,7 +61,7 @@ void task_espnow_send(void *pvParameters) {
     esp_now_peer_info_t peerInfo = {};
     memcpy(peerInfo.peer_addr, node2_mac_addr, 6);
     peerInfo.ifidx = WIFI_IF_STA;
-    peerInfo.channel = ESPNOW_CHANNEL;
+    peerInfo.channel = 0;   // 0 = dùng kênh hiện tại của radio (để tự dò kênh được)
     peerInfo.encrypt = false;
     const esp_err_t peerErr = esp_now_add_peer(&peerInfo);
     const uint8_t *mac = peerInfo.peer_addr;
@@ -89,6 +98,27 @@ void task_espnow_send(void *pvParameters) {
         got = true;
 #endif
 
+        // Tự dò kênh (chỉ khi gửi riêng; broadcast không có ACK nên không biết đúng hay sai)
+        static bool hunting = false;
+        static uint32_t ok_at_hop = 0;   // sent_ok lúc nhảy kênh gần nhất, để biết có ACK mới sau đó chưa
+        if (!isBroadcast(node2_mac_addr)) {
+            if (fail_streak >= HOP_AFTER_FAILS) {
+                uint8_t cur = 0; wifi_second_chan_t sec;
+                esp_wifi_get_channel(&cur, &sec);
+                uint8_t next = (cur % MAX_CHANNEL) + 1;
+                esp_wifi_set_channel(next, WIFI_SECOND_CHAN_NONE);
+                fail_streak = 0;
+                hunting = true;
+                ok_at_hop = sent_ok;
+                Serial.printf("[ESPNOW] Khong co ACK, thu kenh %u\n", next);
+            } else if (hunting && sent_ok > ok_at_hop) {
+                uint8_t cur = 0; wifi_second_chan_t sec;
+                esp_wifi_get_channel(&cur, &sec);
+                hunting = false;
+                Serial.printf("[ESPNOW] Da khoa kenh %u (co ACK tu Node 2)\n", cur);
+            }
+        }
+
         if (got) {
             pkt.seq = seq++;
             esp_err_t r = esp_now_send(node2_mac_addr, (uint8_t *)&pkt, sizeof(pkt));
@@ -103,7 +133,7 @@ void task_espnow_send(void *pvParameters) {
 
         // Ngủ theo chu kỳ, nhưng thoát sớm nếu task phát hiện ngã gọi xTaskNotifyGive
         // (sự kiện ngã gửi ngay). Khi đang ngã thì gửi dồn mỗi 200 ms.
-        uint32_t period = last_fall ? 200 : ESPNOW_SEND_PERIOD_MS;
+        uint32_t period = last_fall ? 200 : (hunting ? HOP_PERIOD_MS : ESPNOW_SEND_PERIOD_MS);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(period));
     }
 }

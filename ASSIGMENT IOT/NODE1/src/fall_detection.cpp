@@ -185,6 +185,7 @@ void task_fall_detection(void *pvParameters) {
                     if (gyro_mag <= STILL_GYRO_THRESH) {
                         pending_fall = true;
                         pending_start = now;
+                        publishFall(1); // báo Node 2 ngay, không chờ hết thời gian ân hạn
                         Serial.println("[FALL] NGHI NGO TE NGA! Bam nut BOOT trong 5s de huy neu bao gia");
 #if FALL_MODE == 2
                         Serial.printf("[CMP] Nguong bao nga | TinyML: %s\n",
@@ -209,6 +210,7 @@ void task_fall_detection(void *pvParameters) {
             if (!pending_fall && !confirmed_fall) {
                 pending_fall = true;
                 pending_start = now;
+                publishFall(1); // báo Node 2 ngay
                 Serial.println("[FALL] TinyML NGHI NGO TE NGA! Bam nut BOOT trong 5s de huy neu bao gia");
             }
 #else
@@ -227,6 +229,7 @@ void task_fall_detection(void *pvParameters) {
             if (digitalRead(CANCEL_BUTTON_PIN) == LOW) {
                 pending_fall = false;
                 setFallLed(false);
+                publishFall(0); // hủy -> báo Node 2 về bình thường
                 Serial.println("[FALL] DA HUY BAO DONG GIA BANG NUT NHAN");
                 vTaskDelay(pdMS_TO_TICKS(300)); // chống dội phím
                 xLastWake = xTaskGetTickCount();

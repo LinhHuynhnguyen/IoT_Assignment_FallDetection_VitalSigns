@@ -5,15 +5,15 @@
 // ---------- ESP-NOW ----------
 // MAC STA của Node 2 (do Node 2 in ra khi khởi động: "Node 2 STA MAC: ...").
 // Muốn thử broadcast thì đổi thành {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}.
-#define NODE2_MAC {0x10, 0x20, 0xBA, 0x06, 0x57, 0x94}  // Node 2 (COM17): 10:20:BA:06:57:94
+#define NODE2_MAC {0x10, 0x20, 0xBA, 0x06, 0x57, 0x94}  // Node 2: 10:20:BA:06:57:94
 
 // Kênh WiFi dùng cho ESP-NOW. PHẢI trùng kênh Node 2.
-// Node 2 chưa nối router (chỉ phát AP) -> kênh 1.
-// Khi Node 2 nối router thì kênh theo router: Node 2 in "[WiFi] Router channel: N", đổi số này thành N.
+// ĐÃ CHỐT CẢ NHÓM: kênh 11. Router/hotspot phải đặt kênh cố định 11 (không để Auto).
+// Node 2 phát AP ở kênh 11 (web_server.cpp) nên chưa nối router vẫn cùng kênh.
 #define ESPNOW_CHANNEL 11
 
-// Chu kỳ gửi gói bình thường (ms). Hợp đồng: 1-2 s. Sự kiện ngã gửi ngay.
-#define ESPNOW_SEND_PERIOD_MS 1000
+// Chu kỳ gửi gói bình thường (ms). Hợp đồng ghi 1-2 s; tạm để 500 ms để bù mất gói khi Node 2 bận WiFi (báo nhóm). Sự kiện ngã gửi ngay.
+#define ESPNOW_SEND_PERIOD_MS 500
 
 // 1 = gửi dữ liệu giả (HR/SpO2 ngẫu nhiên) để B test nhận khi chưa có cảm biến thật
 #define USE_FAKE_DATA 0
@@ -33,8 +33,8 @@
 #define SENSOR_INIT_RETRIES 5
 
 // ---------- MAX30102 ----------
-#define FINGER_IR_THRESHOLD 50000   // IR dưới mức này = không có ngón tay
-#define HR_TIMEOUT_MS       5000    // quá lâu không có nhịp mới -> HR không hợp lệ
+#define FINGER_IR_THRESHOLD 15000   // IR dưới mức này = không có ngón tay (không tay ~800; hạ từ 50000 vì LED 0x1F yếu)
+#define HR_TIMEOUT_MS       8000    // quá lâu không có nhịp mới -> HR không hợp lệ (nới từ 5000 để HR không chớp về --)
 
 // ---------- MPU6050 / phát hiện ngã ----------
 #define MPU_SAMPLE_PERIOD_MS 20     // 50 Hz
@@ -56,6 +56,6 @@
 // 0 = chỉ dùng ngưỡng (thuật toán 3 pha hiện tại)
 // 1 = chỉ dùng TinyML
 // 2 = chạy cả hai, ngưỡng quyết định, TinyML chỉ in log để so sánh
-#define FALL_MODE 0
+#define FALL_MODE 2
 
 #endif

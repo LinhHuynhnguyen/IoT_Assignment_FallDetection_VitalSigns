@@ -3,7 +3,7 @@
 #define __LOCAL_ALERT_H__
 #include "global.h"
 
-#define BUZZER_PIN 41
+#define BUZZER_PIN 6   // D3 tren YoloUNO = GPIO 6
 void setManualBuzzer(bool enabled);
 void toggleManualBuzzer();
 bool isBuzzerOn();

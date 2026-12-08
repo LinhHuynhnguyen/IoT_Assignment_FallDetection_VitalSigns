@@ -22,6 +22,7 @@ static char pending_threshold_response[64] = {};
 static unsigned long threshold_request_ms = 0;
 static unsigned long threshold_request_id = 0;
 static bool thresholds_synced = false;
+extern volatile uint32_t node2_fall_total;
 
 static bool handleSetBuzzer(JsonVariantConst params) {
     if (!params.is<bool>()) {
@@ -197,6 +198,8 @@ static void publishTelemetry() {
     outDoc["heart_rate"] = sensorOk ? snapshot.hr : 0.0f;
     outDoc["spo2"] = sensorOk ? snapshot.spo2 : 0.0f;
     outDoc["fall_detected"] = snapshot.is_fall ? 1 : 0;
+    outDoc["total_falls"] = node2_fall_total;   // widget Total: +1 mỗi lần ngã (đổi tên key nếu widget dùng key khác)
+    outDoc["is_fall"] = snapshot.is_fall;   // key cũ mà widget Is_Fall trên dashboard đang đọc (bool)
     outDoc["sensor_ok"] = sensorOk ? 1 : 0;
     outDoc["buzzer"] = isBuzzerOn();
     outDoc["node1_online"] = node1Online;
@@ -263,7 +266,10 @@ void task_cloud_coreiot(void *pvParameters) {
             if (!thresholds_synced && tick - threshold_request_ms >= threshold_retry_ms) {
                 requestSharedThresholds(tick);
             }
-            if (tick - last_telemetry >= telemetry_period_ms) {
+            static bool last_fall_sent = false;
+            const bool fall_now = readNode1Snapshot().is_fall;
+            if (fall_now != last_fall_sent || tick - last_telemetry >= telemetry_period_ms) {
+                last_fall_sent = fall_now;
                 last_telemetry = tick;
                 publishTelemetry();
             }

@@ -36,7 +36,7 @@ Quy tắc:
 - Gửi mỗi 1 s (`ESPNOW_SEND_PERIOD_MS`). Khi ngã xác nhận thì gửi ngay, rồi gửi lại mỗi 200 ms cho tới khi người đeo bấm nút reset (`fall` về 0).
 - Node 2 kiểm tra `len == sizeof(SensorPacket)`, dùng `seq` để đếm mất gói (`seq` nhảy cách > 1).
 - Node 2 coi dữ liệu là mất kết nối nếu quá N giây không nhận được gói nào.
-- Kênh WiFi ESP-NOW: **kênh 1** (`ESPNOW_CHANNEL` ở Node 1). Node 2 phải cùng kênh. Nếu Node 2 nối router ở kênh khác thì phải chốt lại (xem mục 5).
+- Kênh WiFi ESP-NOW: **kênh 11** (đã chốt). `ESPNOW_CHANNEL` ở Node 1 và `esp_now_channel` ở Node 2 (AP) đều là 11. Router/hotspot phải đặt kênh cố định 11 (không để Auto), vì khi Node 2 nối router nó bị kéo theo kênh router.
 - Không mã hóa (`encrypt = false`).
 
 > **Trạng thái:** Node 1 đã dùng struct mới. Node 2 (`espnow_receiver.cpp`) hiện vẫn dùng struct cũ `{float hr, float spo2, bool is_fall, float fall_confidence}` nên sẽ bỏ qua gói mới (độ dài khác). B cần đổi.
@@ -86,7 +86,7 @@ Lưu vào `ml/data/`, đặt tên có nhãn, người thu và số thứ tự, v
 
 ## 5. Các điểm cần cả nhóm chốt
 
-- [ ] Kênh WiFi (đề xuất kênh 1, hoặc dùng kênh của router).
+- [x] Kênh WiFi: chốt kênh 11, router đặt cố định 11.
 - [ ] MAC của Node 2 (B gửi cho A; hiện Node 1 để broadcast `FF:FF:FF:FF:FF:FF`).
 - [ ] Số giây không nhận gói thì coi Node 1 mất kết nối.
 - [ ] Định dạng tham số RPC `setBuzzer`.

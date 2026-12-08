@@ -6,8 +6,13 @@
 
 MAX30105 particleSensor;
 
-// ---- Nhịp tim: trung bình trượt qua RATE_SIZE nhịp gần nhất ----
-static const byte RATE_SIZE = 4;
+// ---- Nhịp tim: lấy TRUNG VỊ của RATE_SIZE nhịp gần nhất, có lọc giá trị lạ ----
+static const byte RATE_SIZE = 5;       // cửa sổ trung vị
+static const byte MIN_BEATS_VALID = 3; // đủ ngần này nhịp là cho hiện HR (sớm, không phải chờ đủ 5)
+static const float BPM_MIN = 40.0f, BPM_MAX = 180.0f;
+static const float OUTLIER_FRAC = 0.30f; // nhịp lệch >30% so với trung vị hiện tại bị coi là nhiễu
+static const byte MAX_REJECT_RUN = 3;    // bị loại liên tiếp ngần này lần thì coi là nhịp tim đã đổi thật, nhận lại
+static byte rejectRun = 0;
 static float rates[RATE_SIZE];
 static byte rateSpot = 0;
 static byte beatCount = 0;        // số nhịp hợp lệ đã thu kể từ lúc đặt ngón tay
@@ -27,7 +32,7 @@ static float spo2Avg = 0;          // đã làm mượt
 static byte spo2Count = 0;
 
 static void resetState() {
-    rateSpot = 0; beatCount = 0; lastBeat = 0; beatAvg = 0;
+    rateSpot = 0; beatCount = 0; lastBeat = 0; beatAvg = 0; rejectRun = 0;
     winPos = 0; winFill = 0; sinceCalc = 0; spo2Avg = 0; spo2Count = 0;
 }
 
@@ -62,6 +67,18 @@ static void updateSpo2() {
     float s = constrain(110.0f - 25.0f * R, 70.0f, 100.0f);
     spo2Avg = (spo2Count == 0) ? s : (0.8f * spo2Avg + 0.2f * s); // lọc mượt
     if (spo2Count < 255) spo2Count++;
+}
+
+// Trung vị của n phần tử đầu mảng a (n nhỏ, sắp xếp chèn trên bản sao)
+static float medianOf(const float *a, byte n) {
+    float t[RATE_SIZE];
+    for (byte i = 0; i < n; i++) t[i] = a[i];
+    for (byte i = 1; i < n; i++) {
+        float v = t[i]; int j = i - 1;
+        while (j >= 0 && t[j] > v) { t[j + 1] = t[j]; j--; }
+        t[j + 1] = v;
+    }
+    return (n % 2) ? t[n / 2] : 0.5f * (t[n / 2 - 1] + t[n / 2]);
 }
 
 void task_read_vitals(void *pvParameters) {
@@ -127,14 +144,24 @@ void task_read_vitals(void *pvParameters) {
                 unsigned long now = millis();
                 if (lastBeat != 0) {
                     float bpm = 60.0f / ((now - lastBeat) / 1000.0f);
-                    if (bpm > 20 && bpm < 255) {
+                    bool accept = (bpm >= BPM_MIN && bpm <= BPM_MAX);
+                    // Loại nhịp lệch quá xa so với giá trị hiện tại (đếm đôi / bỏ sót nhịp)
+                    if (accept && beatCount >= 3 && beatAvg > 0 &&
+                        fabsf(bpm - beatAvg) > OUTLIER_FRAC * beatAvg) {
+                        if (++rejectRun >= MAX_REJECT_RUN) {
+                            // Lệch liên tục: nhịp tim đổi thật -> bắt đầu lại với giá trị mới
+                            rateSpot = 0; beatCount = 0; rejectRun = 0;
+                        } else {
+                            accept = false;
+                        }
+                    } else if (accept) {
+                        rejectRun = 0;
+                    }
+                    if (accept) {
                         rates[rateSpot++] = bpm;
                         rateSpot %= RATE_SIZE;
                         if (beatCount < RATE_SIZE) beatCount++;
-                        // Chỉ lấy trung bình trên số nhịp đã có (tránh bị kéo xuống bởi giá trị 0)
-                        float sum = 0;
-                        for (byte k = 0; k < beatCount; k++) sum += rates[k];
-                        beatAvg = sum / beatCount;
+                        beatAvg = medianOf(rates, beatCount);
                     }
                 }
                 lastBeat = now;
@@ -144,7 +171,7 @@ void task_read_vitals(void *pvParameters) {
         // valid = có ngón tay + đủ RATE_SIZE nhịp + còn nhịp mới + SpO2 đã có giá trị
         bool finger = (lastIr >= FINGER_IR_THRESHOLD);
         bool valid = finger
-                  && beatCount >= RATE_SIZE
+                  && beatCount >= MIN_BEATS_VALID
                   && (millis() - lastBeat) < HR_TIMEOUT_MS
                   && spo2Count > 0;
 

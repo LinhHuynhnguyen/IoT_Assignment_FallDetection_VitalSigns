@@ -5,11 +5,8 @@
 
 static Adafruit_SSD1306 display(128, 64, &Wire, -1);
 
-#ifdef NODE2_PASSIVE_BUZZER
-static constexpr uint8_t buzzer_pwm_channel = 0;
-static constexpr uint8_t buzzer_pwm_bits = 10;
+// Còi dùng tone()/noTone() trên BUZZER_PIN (đúng cách đã test chạy được)
 static constexpr unsigned buzzer_frequency_hz = 2000;
-#endif
 
 static constexpr unsigned long alert_hold_ms = 3000;
 static bool manual_buzzer_on = false;
@@ -146,27 +143,30 @@ static void updateOled() {
 }
 
 void task_local_alert(void *pvParameters) {
-#ifdef NODE2_PASSIVE_BUZZER
-    ledcSetup(buzzer_pwm_channel, buzzer_frequency_hz, buzzer_pwm_bits);
-    ledcWrite(buzzer_pwm_channel, 0);
-    ledcAttachPin(BUZZER_PIN, buzzer_pwm_channel);
-#else
     pinMode(BUZZER_PIN, OUTPUT);
-    digitalWrite(BUZZER_PIN, LOW);
-#endif
+    noTone(BUZZER_PIN);
 
     bool oled_ready = showOledReady();
 
+    // Bíp thử còi lúc khởi động (nếu không nghe thấy thì sai chân/loại còi)
+    tone(BUZZER_PIN, buzzer_frequency_hz);
+    vTaskDelay(pdMS_TO_TICKS(300));
+    noTone(BUZZER_PIN);
+    bool last_buzzer = false;
+
     while (1) {
         const bool enabled = updateLocalAlert();
+        if (enabled != last_buzzer) {
+            last_buzzer = enabled;
+            Serial.printf("[BUZZER] %s (GPIO %d)\n", enabled ? "ON" : "OFF", BUZZER_PIN);
+        }
 
         // Xuất tín hiệu ra chân còi thực tế
-#ifdef NODE2_PASSIVE_BUZZER
-        constexpr uint32_t buzzer_half_duty = 1U << (buzzer_pwm_bits - 1);
-        ledcWrite(buzzer_pwm_channel, enabled ? buzzer_half_duty : 0);
-#else
-        digitalWrite(BUZZER_PIN, enabled ? HIGH : LOW);
-#endif
+        if (enabled) {
+            tone(BUZZER_PIN, buzzer_frequency_hz);
+        } else {
+            noTone(BUZZER_PIN);
+        }
 
         if (oled_ready) {
             updateOled();

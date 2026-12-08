@@ -21,6 +21,8 @@ typedef struct {
 
 volatile uint32_t espnow_rx_cb_count = 0;  // DEBUG: so lan callback nhan duoc goi (ke ca goi sai do dai)
 volatile int espnow_rx_last_len = -1;
+volatile uint32_t node2_fall_total = 0;   // tổng số lần ngã (tăng 1 mỗi lần fall chuyển 0 -> 1), gửi lên CoreIOT
+static uint8_t prev_fall_flag = 0;
 
 // Chi nhan goi tu Node 1. SUA MAC nay thanh MAC in ra tu Node 1 ("[ESPNOW] MAC Node 1: ...").
 // Dat NODE1_MAC_FILTER = 0 de tat bo loc (nhan tu moi nguon).
@@ -88,6 +90,8 @@ static void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len)
         glob_hr = pkt.hr;
         glob_spo2 = pkt.spo2;
         glob_is_fall = pkt.fall;
+        if (pkt.fall && !prev_fall_flag) node2_fall_total++;
+        prev_fall_flag = pkt.fall ? 1 : 0;
         glob_sensor_valid = pkt.valid;
         if (pkt.valid == 0) {
             glob_hr = 0;

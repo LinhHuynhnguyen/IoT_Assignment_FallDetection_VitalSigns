@@ -2,9 +2,10 @@
 #include "local_alert.h"
 #include <WiFi.h>
 #include <WebServer.h>
+#include <Preferences.h>
 
 #define BTN_BOOT_PIN 0
-static constexpr uint8_t esp_now_channel = 1;
+static constexpr uint8_t esp_now_channel = 11;  // kenh ESP-NOW da chot ca nhom, phai trung ESPNOW_CHANNEL o Node 1; router dat kenh co dinh 11
 WebServer server(80);
 
 bool isAPMode = true;
@@ -102,6 +103,21 @@ void main_server_task(void *pvParameters) {
     startAP();
     setupServer();
 
+    // Tự nối lại WiFi đã lưu (nhập 1 lần qua web, sau đó khởi động lại vẫn nhớ)
+    {
+        Preferences prefs;
+        prefs.begin("wifi", true);
+        wifi_ssid = prefs.getString("ssid", "");
+        wifi_password = prefs.getString("pass", "");
+        prefs.end();
+        if (wifi_ssid.length() > 0) {
+            Serial.printf("[WiFi] Dung WiFi da luu: %s\n", wifi_ssid.c_str());
+            WiFi.begin(wifi_ssid.c_str(), wifi_password.c_str());
+            connecting = true;
+            connect_start_ms = millis();
+        }
+    }
+
     while (1) {
         server.handleClient();
 
@@ -115,6 +131,13 @@ void main_server_task(void *pvParameters) {
         if (connecting) {
             if (WiFi.status() == WL_CONNECTED) {
                 Serial.print("STA IP: "); Serial.println(WiFi.localIP());
+                {
+                    Preferences prefs;
+                    prefs.begin("wifi", false);
+                    prefs.putString("ssid", wifi_ssid);
+                    prefs.putString("pass", wifi_password);
+                    prefs.end();
+                }
                 const int router_channel = WiFi.channel();
                 Serial.printf("[WiFi] Router channel: %d\n", router_channel);
                 if (router_channel != esp_now_channel) {
