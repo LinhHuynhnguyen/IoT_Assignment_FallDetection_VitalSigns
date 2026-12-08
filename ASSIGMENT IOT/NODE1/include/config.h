@@ -3,14 +3,14 @@
 #define __CONFIG_H__
 
 // ---------- ESP-NOW ----------
-// MAC STA của Node 2 (board COM4: 10:20:BA:06:57:C4, do Node 2 in ra khi khởi động).
+// MAC STA của Node 2 (do Node 2 in ra khi khởi động: "Node 2 STA MAC: ...").
 // Muốn thử broadcast thì đổi thành {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}.
-#define NODE2_MAC {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}  // TẠM: broadcast để thử. MAC thật Node 2 (COM4) = 10:20:BA:06:57:C4
+#define NODE2_MAC {0x10, 0x20, 0xBA, 0x06, 0x57, 0x94}  // Node 2 (COM17): 10:20:BA:06:57:94
 
 // Kênh WiFi dùng cho ESP-NOW. PHẢI trùng kênh Node 2.
 // Node 2 chưa nối router (chỉ phát AP) -> kênh 1.
 // Khi Node 2 nối router thì kênh theo router: Node 2 in "[WiFi] Router channel: N", đổi số này thành N.
-#define ESPNOW_CHANNEL 1
+#define ESPNOW_CHANNEL 11
 
 // Chu kỳ gửi gói bình thường (ms). Hợp đồng: 1-2 s. Sự kiện ngã gửi ngay.
 #define ESPNOW_SEND_PERIOD_MS 1000

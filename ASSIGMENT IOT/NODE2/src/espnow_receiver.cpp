@@ -21,6 +21,16 @@ typedef struct {
 
 volatile uint32_t espnow_rx_cb_count = 0;  // DEBUG: so lan callback nhan duoc goi (ke ca goi sai do dai)
 volatile int espnow_rx_last_len = -1;
+
+// Chi nhan goi tu Node 1. SUA MAC nay thanh MAC in ra tu Node 1 ("[ESPNOW] MAC Node 1: ...").
+// Dat NODE1_MAC_FILTER = 0 de tat bo loc (nhan tu moi nguon).
+#define NODE1_MAC_FILTER 1
+static const uint8_t allowed_node1_mac[6] = {0xB8, 0x1F, 0x3F, 0x0F, 0x3B, 0xF8};
+
+// DEBUG: goi bi loai (sai MAC nguon hoac sai do dai), in ra o main.cpp moi 5 s
+volatile uint32_t espnow_drop_count = 0;
+volatile int espnow_drop_len = -1;
+volatile uint8_t espnow_drop_src[6] = {0};
 static QueueHandle_t rx_log_queue = nullptr;
 static bool has_last_seq = false;
 static uint32_t last_seq = 0;
@@ -48,7 +58,25 @@ static bool checkEspNowSeq(uint32_t seq, unsigned long now_ms) {
 static void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
     espnow_rx_cb_count++;
     espnow_rx_last_len = len;
-    if (len == sizeof(SensorPacket)) {
+#if NODE1_MAC_FILTER
+    if (mac == nullptr || memcmp(mac, allowed_node1_mac, sizeof(allowed_node1_mac)) != 0) {
+        espnow_drop_count++;
+        espnow_drop_len = len;
+        if (mac != nullptr) {
+            for (int i = 0; i < 6; i++) espnow_drop_src[i] = mac[i];
+        }
+        return;
+    }
+#endif
+    if (len != sizeof(SensorPacket)) {
+        espnow_drop_count++;
+        espnow_drop_len = len;
+        if (mac != nullptr) {
+            for (int i = 0; i < 6; i++) espnow_drop_src[i] = mac[i];
+        }
+        return;
+    }
+    {
         SensorPacket pkt;
         memcpy(&pkt, incomingData, sizeof(pkt));
         const unsigned long now_ms = millis();

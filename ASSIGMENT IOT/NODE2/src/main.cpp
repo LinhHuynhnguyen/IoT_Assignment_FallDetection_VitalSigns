@@ -8,6 +8,9 @@
 
 extern volatile uint32_t espnow_rx_cb_count;
 extern volatile int espnow_rx_last_len;
+extern volatile uint32_t espnow_drop_count;
+extern volatile int espnow_drop_len;
+extern volatile uint8_t espnow_drop_src[6];
 
 // DEBUG tam: nghe goi tho tren kenh hien tai de xem Node 1 co toi duoc radio Node 2 khong.
 // Dem cac frame "action" (0xD0) - ESP-NOW di trong loai frame nay.
@@ -60,6 +63,10 @@ void loop() {
         Serial.printf("[ESP-NOW] Node 2 channel=%d STA connected=%u rx_cb=%lu last_len=%d\n",
                       WiFi.channel(), static_cast<unsigned int>(WiFi.status() == WL_CONNECTED),
                       static_cast<unsigned long>(espnow_rx_cb_count), espnow_rx_last_len);
+        Serial.printf("[DROP] count=%lu last_src=%02X:%02X:%02X:%02X:%02X:%02X len=%d\n",
+                      static_cast<unsigned long>(espnow_drop_count),
+                      espnow_drop_src[0], espnow_drop_src[1], espnow_drop_src[2],
+                      espnow_drop_src[3], espnow_drop_src[4], espnow_drop_src[5], espnow_drop_len);
         Serial.printf("[DBG] mgmt=%lu action=%lu last_action_src=%02X:%02X:%02X:%02X:%02X:%02X rssi=%d\n",
                       static_cast<unsigned long>(dbg_mgmt_count), static_cast<unsigned long>(dbg_action_count),
                       dbg_action_src[0], dbg_action_src[1], dbg_action_src[2],
