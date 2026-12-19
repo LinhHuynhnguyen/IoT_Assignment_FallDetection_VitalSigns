@@ -1,8 +1,7 @@
-#ifndef WEB_SERVER_H
-#define WEB_SERVER_H
-
-#include <Arduino.h>
+// include/web_server.h
+#ifndef __WEB_SERVER_H__
+#define __WEB_SERVER_H__
+#include "global.h"
 
 void main_server_task(void *pvParameters);
-
 #endif
