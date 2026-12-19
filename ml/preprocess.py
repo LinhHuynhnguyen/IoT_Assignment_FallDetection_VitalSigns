@@ -1,4 +1,4 @@
-"""Đọc CSV trong data/, cắt cửa sổ, chuẩn hóa, chia train/test THEO FILE."""
+"""Đọc CSV, cắt cửa sổ, chuẩn hóa, chia train/test theo file."""
 import csv
 import glob
 import os
@@ -10,7 +10,7 @@ import config
 
 
 def crop_around_peak(arr):
-    """Giữ đoạn quanh đỉnh SVM (cú va đập) của một file fall."""
+    """Giữ đoạn quanh đỉnh SVM của file fall."""
     svm = np.linalg.norm(arr, axis=1)
     k = int(svm.argmax())
     half = int(config.FALL_CROP_SEC * config.SAMPLE_RATE_HZ)
@@ -18,14 +18,14 @@ def crop_around_peak(arr):
 
 
 def load_csvs():
-    """Trả về list (tên_file, mảng (n,3) đơn vị g, chỉ số nhãn)."""
+    """Trả về list (tên file, mảng (n,3) đơn vị g, chỉ số nhãn)."""
     files = sorted(glob.glob(os.path.join(config.DATA_DIR, "*.csv")))
     recordings = []
     for path in files:
         rows, label = [], None
         with open(path, newline="") as f:
             for r in csv.reader(f):
-                # bỏ dòng tiêu đề / dòng hỏng
+                # bỏ tiêu đề / dòng hỏng
                 if len(r) != 5 or r[4] not in config.LABELS:
                     continue
                 try:
@@ -44,23 +44,17 @@ def load_csvs():
 
 
 def make_windows(arr):
-    """Cắt (n,3) thành (N, WINDOW_SIZE, NUM_CHANNELS), bước STEP_SIZE.
-
-    Mỗi cửa sổ gồm 4 kênh, rồi chia cho NORM_SCALE:
-      - ax, ay, az đã trừ trung bình của chính cửa sổ đó (bỏ trọng lực, nên không
-        phụ thuộc hướng đeo)
-      - SVM = sqrt(ax^2 + ay^2 + az^2) tính từ giá trị gốc (cũng không phụ thuộc hướng)
-    """
+    """Cắt (n,3) thành cửa sổ 4 kênh: ax, ay, az trừ trung bình + SVM, chia NORM_SCALE."""
     out = [arr[i:i + config.WINDOW_SIZE]
            for i in range(0, len(arr) - config.WINDOW_SIZE + 1, config.STEP_SIZE)]
     w = np.stack(out)                                   # (N, WINDOW_SIZE, 3), đơn vị g
     svm = np.linalg.norm(w, axis=2, keepdims=True)      # (N, WINDOW_SIZE, 1)
-    acc = w - w.mean(axis=1, keepdims=True)             # bỏ trọng lực theo từng cửa sổ
+    acc = w - w.mean(axis=1, keepdims=True)             # bỏ trọng lực
     return np.concatenate([acc, svm], axis=2) / config.NORM_SCALE
 
 
 def split_files(recordings):
-    """Chia file vào train/test, phân tầng theo nhãn (mỗi nhãn >=2 file thì có >=1 file test)."""
+    """Chia file train/test, phân tầng theo nhãn."""
     rng = random.Random(config.SEED)
     train, test = [], []
     for k in range(len(config.LABELS)):

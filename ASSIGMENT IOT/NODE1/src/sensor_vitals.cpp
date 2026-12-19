@@ -6,23 +6,21 @@
 
 MAX30105 particleSensor;
 
-// ---- Nhịp tim: lấy TRUNG VỊ của RATE_SIZE nhịp gần nhất, có lọc giá trị lạ ----
+// ---- Nhịp tim: trung vị của RATE_SIZE nhịp gần nhất, lọc nhiễu ----
 static const byte RATE_SIZE = 5;       // cửa sổ trung vị
-static const byte MIN_BEATS_VALID = 3; // đủ ngần này nhịp là cho hiện HR (sớm, không phải chờ đủ 5)
+static const byte MIN_BEATS_VALID = 3; // đủ số nhịp này thì HR hợp lệ
 static const float BPM_MIN = 40.0f, BPM_MAX = 180.0f;
-static const float OUTLIER_FRAC = 0.30f; // nhịp lệch >30% so với trung vị hiện tại bị coi là nhiễu
-static const byte MAX_REJECT_RUN = 3;    // bị loại liên tiếp ngần này lần thì coi là nhịp tim đã đổi thật, nhận lại
+static const float OUTLIER_FRAC = 0.30f; // lệch >30% so với trung vị = nhiễu
+static const byte MAX_REJECT_RUN = 3;    // bị loại liên tiếp ngần này lần thì nhận lại
 static byte rejectRun = 0;
 static float rates[RATE_SIZE];
 static byte rateSpot = 0;
-static byte beatCount = 0;        // số nhịp hợp lệ đã thu kể từ lúc đặt ngón tay
-static unsigned long lastBeat = 0; // 0 = chưa có nhịp trước đó
+static byte beatCount = 0;        // số nhịp hợp lệ từ lúc đặt tay
+static unsigned long lastBeat = 0; // 0 = chưa có nhịp
 static float beatAvg = 0;
 
-// ---- SpO2: ước lượng từ tỉ số AC/DC của Red và IR trên cửa sổ trượt ----
-// R = (AC_red/DC_red) / (AC_ir/DC_ir);  SpO2 ~ 110 - 25*R (công thức xấp xỉ kinh điển).
-// Đây là ƯỚC LƯỢNG chưa hiệu chuẩn y tế, chỉ dùng để giám sát/minh họa.
-static const int SPO2_WIN = 100;   // 100 mẫu ~ 1 s ở 100 Hz
+// ---- SpO2: tỉ số AC/DC của Red và IR, SpO2 ~ 110 - 25*R (ước lượng, chưa hiệu chuẩn) ----
+static const int SPO2_WIN = 100;   // ~1 s ở 100 Hz
 static float redBuf[SPO2_WIN];
 static float irBuf[SPO2_WIN];
 static int winPos = 0;
@@ -44,7 +42,7 @@ static void pushSample(float red, float ir) {
     sinceCalc++;
 }
 
-// Tính SpO2 mỗi 25 mẫu khi cửa sổ đã đầy
+// Tính SpO2 mỗi 25 mẫu khi cửa sổ đầy
 static void updateSpo2() {
     if (winFill < SPO2_WIN || sinceCalc < 25) return;
     sinceCalc = 0;
@@ -69,7 +67,7 @@ static void updateSpo2() {
     if (spo2Count < 255) spo2Count++;
 }
 
-// Trung vị của n phần tử đầu mảng a (n nhỏ, sắp xếp chèn trên bản sao)
+// Trung vị n phần tử đầu mảng a
 static float medianOf(const float *a, byte n) {
     float t[RATE_SIZE];
     for (byte i = 0; i < n; i++) t[i] = a[i];
@@ -89,9 +87,9 @@ void task_read_vitals(void *pvParameters) {
         if (xSemaphoreTake(xI2CMutex, pdMS_TO_TICKS(500)) == pdTRUE) {
             ok = particleSensor.begin(Wire, I2C_SPEED_FAST);
             if (ok) {
-                // LED 0x1F (~6 mA), trung bình 4 mẫu, chế độ Red+IR, 400 Hz -> ~100 Hz hiệu dụng
+                // LED 0x1F, trung bình 4 mẫu, Red+IR, ~100 Hz
                 particleSensor.setup(0x1F, 4, 2, 400, 411, 4096);
-                // Red và IR cùng độ sáng để tỉ số Red/IR không bị lệch
+                // Red và IR cùng độ sáng
                 particleSensor.setPulseAmplitudeRed(0x1F);
                 particleSensor.setPulseAmplitudeIR(0x1F);
                 particleSensor.setPulseAmplitudeGreen(0);
@@ -115,7 +113,7 @@ void task_read_vitals(void *pvParameters) {
     long lastIr = 0;
 
     while (1) {
-        // Đọc hết các mẫu mới trong FIFO (giữ mutex I2C thật ngắn)
+        // Đọc mẫu mới trong FIFO
         int n = 0;
         if (xSemaphoreTake(xI2CMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
             particleSensor.check();
@@ -133,7 +131,7 @@ void task_read_vitals(void *pvParameters) {
             lastIr = ir;
 
             if (ir < FINGER_IR_THRESHOLD) {
-                if (beatCount > 0 || winFill > 0) resetState(); // rút ngón tay -> xóa trạng thái
+                if (beatCount > 0 || winFill > 0) resetState(); // rút tay -> reset
                 continue;
             }
 
@@ -145,11 +143,11 @@ void task_read_vitals(void *pvParameters) {
                 if (lastBeat != 0) {
                     float bpm = 60.0f / ((now - lastBeat) / 1000.0f);
                     bool accept = (bpm >= BPM_MIN && bpm <= BPM_MAX);
-                    // Loại nhịp lệch quá xa so với giá trị hiện tại (đếm đôi / bỏ sót nhịp)
+                    // Loại nhịp lệch xa (đếm đôi / bỏ sót)
                     if (accept && beatCount >= 3 && beatAvg > 0 &&
                         fabsf(bpm - beatAvg) > OUTLIER_FRAC * beatAvg) {
                         if (++rejectRun >= MAX_REJECT_RUN) {
-                            // Lệch liên tục: nhịp tim đổi thật -> bắt đầu lại với giá trị mới
+                            // Lệch liên tục: nhịp đổi thật -> bắt đầu lại
                             rateSpot = 0; beatCount = 0; rejectRun = 0;
                         } else {
                             accept = false;
@@ -168,7 +166,7 @@ void task_read_vitals(void *pvParameters) {
             }
         }
 
-        // valid = có ngón tay + đủ RATE_SIZE nhịp + còn nhịp mới + SpO2 đã có giá trị
+        // valid = có tay + đủ nhịp + còn nhịp mới + có SpO2
         bool finger = (lastIr >= FINGER_IR_THRESHOLD);
         bool valid = finger
                   && beatCount >= MIN_BEATS_VALID

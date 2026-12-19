@@ -14,7 +14,7 @@ from preprocess import get_dataset
 
 
 def build_model():
-    """Model nhỏ để vừa ESP32-S3 (vài nghìn tham số)."""
+    """Model 1D-CNN nhỏ (~4 nghìn tham số)."""
     model = keras.Sequential([
         layers.Input(shape=(config.WINDOW_SIZE, config.NUM_CHANNELS)),
         layers.Conv1D(16, 5, activation="relu"),
@@ -35,7 +35,7 @@ def main():
     X_train, X_test, y_train, y_test = get_dataset()
     os.makedirs(config.OUTPUT_DIR, exist_ok=True)
 
-    # Nhãn ít mẫu (ví dụ fall) được tăng trọng số
+    # Tăng trọng số nhãn ít mẫu
     classes = np.unique(y_train)
     weights = compute_class_weight("balanced", classes=classes, y=y_train)
     class_weight = {int(c): float(w) for c, w in zip(classes, weights)}

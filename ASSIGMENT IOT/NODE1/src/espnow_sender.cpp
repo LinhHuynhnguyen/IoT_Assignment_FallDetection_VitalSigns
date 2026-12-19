@@ -1,5 +1,6 @@
 // src/espnow_sender.cpp
 #include "espnow_sender.h"
+#include "tinyml.h"
 #include <esp_err.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
@@ -8,15 +9,14 @@
 
 static volatile uint32_t sent_ok = 0;
 static volatile uint32_t sent_fail = 0;
-static volatile uint32_t fail_streak = 0;   // số gói liên tiếp không có ACK (dùng để tự dò kênh)
+static volatile uint32_t fail_streak = 0;   // số gói liên tiếp không có ACK
 
-// Tự dò kênh: gửi riêng mà liên tiếp HOP_AFTER_FAILS gói không có ACK thì nhảy sang kênh kế tiếp (1..13).
-// Node 2 đi theo kênh router nên kênh có thể khác ESPNOW_CHANNEL; khi có ACK thì giữ kênh đó.
+// Tự dò kênh: HOP_AFTER_FAILS gói liên tiếp không ACK thì sang kênh kế (1..13), có ACK thì giữ
 #define HOP_AFTER_FAILS 3
-#define HOP_PERIOD_MS   200   // chu kỳ gửi khi đang dò kênh (nhanh hơn bình thường)
+#define HOP_PERIOD_MS   200   // chu kỳ gửi khi dò kênh
 #define MAX_CHANNEL     13
 
-// Chữ ký callback gửi đổi từ ESP-IDF 5.5 (Arduino core 3.3+)
+// Chữ ký callback đổi từ ESP-IDF 5.5
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
 static void onDataSent(const wifi_tx_info_t *info, esp_now_send_status_t status) {
 #else
@@ -32,15 +32,15 @@ static bool isBroadcast(const uint8_t *mac) {
 }
 
 void task_espnow_send(void *pvParameters) {
-    WiFi.mode(WIFI_STA); // Bắt buộc bật chế độ STA để dùng ESP-NOW
+    WiFi.mode(WIFI_STA); // ESP-NOW cần chế độ STA
     WiFi.disconnect();
-    WiFi.setTxPower(WIFI_POWER_8_5dBm); // C3 Super Mini: cong suat mac dinh de loi phat, ha xuong cho on dinh
-    esp_err_t chErr = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE); // phải trùng kênh Node 2
+    WiFi.setTxPower(WIFI_POWER_8_5dBm); // hạ công suất cho C3 Super Mini ổn định
+    esp_err_t chErr = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE); // trùng kênh Node 2
 
     Serial.print("[ESPNOW] MAC Node 1: ");
     Serial.println(WiFi.macAddress());
 
-    // Kiểm tra kênh thật sự đang dùng (để chắc lệnh đặt kênh có tác dụng)
+    // Kiểm tra kênh thực tế
     uint8_t curCh = 0;
     wifi_second_chan_t curSec;
     const esp_err_t getChErr = esp_wifi_get_channel(&curCh, &curSec);
@@ -61,7 +61,7 @@ void task_espnow_send(void *pvParameters) {
     esp_now_peer_info_t peerInfo = {};
     memcpy(peerInfo.peer_addr, node2_mac_addr, 6);
     peerInfo.ifidx = WIFI_IF_STA;
-    peerInfo.channel = 0;   // 0 = dùng kênh hiện tại của radio (để tự dò kênh được)
+    peerInfo.channel = 0;   // 0 = kênh hiện tại của radio
     peerInfo.encrypt = false;
     const esp_err_t peerErr = esp_now_add_peer(&peerInfo);
     const uint8_t *mac = peerInfo.peer_addr;
@@ -81,7 +81,7 @@ void task_espnow_send(void *pvParameters) {
     uint8_t last_fall = 0;
 
     while (1) {
-        // Lấy snapshot dữ liệu cảm biến; nếu không lấy được mutex thì bỏ qua lượt này
+        // Lấy bản sao dữ liệu cảm biến
         bool got = false;
         if (xSemaphoreTake(xDataMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
             pkt = glob_data;
@@ -90,7 +90,7 @@ void task_espnow_send(void *pvParameters) {
         }
 
 #if USE_FAKE_DATA
-        // Dữ liệu giả để B test nhận khi chưa có cảm biến thật
+        // Dữ liệu giả
         pkt.hr    = 70 + random(0, 15);
         pkt.spo2  = 96 + random(0, 4);
         pkt.fall  = 0;
@@ -98,9 +98,9 @@ void task_espnow_send(void *pvParameters) {
         got = true;
 #endif
 
-        // Tự dò kênh (chỉ khi gửi riêng; broadcast không có ACK nên không biết đúng hay sai)
+        // Tự dò kênh (chỉ khi gửi riêng)
         static bool hunting = false;
-        static uint32_t ok_at_hop = 0;   // sent_ok lúc nhảy kênh gần nhất, để biết có ACK mới sau đó chưa
+        static uint32_t ok_at_hop = 0;   // sent_ok lúc nhảy kênh gần nhất
         if (!isBroadcast(node2_mac_addr)) {
             if (fail_streak >= HOP_AFTER_FAILS) {
                 uint8_t cur = 0; wifi_second_chan_t sec;
@@ -121,6 +121,16 @@ void task_espnow_send(void *pvParameters) {
 
         if (got) {
             pkt.seq = seq++;
+            // activity = FALL khi và chỉ khi fall = 1, ngược lại giữ nhãn không-ngã gần nhất
+            static uint8_t last_non_fall = ACT_UNKNOWN;
+            uint8_t act = tinyml_activity();
+            if (pkt.fall) {
+                act = ACT_FALL;
+            } else {
+                if (act == ACT_FALL) act = last_non_fall;
+                if (act != ACT_UNKNOWN) last_non_fall = act;
+            }
+            pkt.activity = act;
             esp_err_t r = esp_now_send(node2_mac_addr, (uint8_t *)&pkt, sizeof(pkt));
             uint8_t ch = 0; wifi_second_chan_t sc;
             esp_wifi_get_channel(&ch, &sc);
@@ -131,8 +141,7 @@ void task_espnow_send(void *pvParameters) {
             last_fall = pkt.fall;
         }
 
-        // Ngủ theo chu kỳ, nhưng thoát sớm nếu task phát hiện ngã gọi xTaskNotifyGive
-        // (sự kiện ngã gửi ngay). Khi đang ngã thì gửi dồn mỗi 200 ms.
+        // Ngủ theo chu kỳ, thức sớm khi có notify; đang ngã thì gửi mỗi 200 ms
         uint32_t period = last_fall ? 200 : (hunting ? HOP_PERIOD_MS : ESPNOW_SEND_PERIOD_MS);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(period));
     }

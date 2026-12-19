@@ -1,4 +1,4 @@
-"""Keras -> TFLite int8 -> sinh model_data.h cho firmware Node 1."""
+"""Keras -> TFLite int8 -> model_data.h cho Node 1."""
 import os
 
 import numpy as np
@@ -35,7 +35,7 @@ def main():
     in_scale, in_zp = inp["quantization"]
     out_scale, out_zp = out["quantization"]
 
-    # Kiểm tra độ chính xác của bản int8 trên tập test
+    # Accuracy bản int8 trên tập test
     if len(X_test):
         correct = 0
         for x, y in zip(X_test, y_test):

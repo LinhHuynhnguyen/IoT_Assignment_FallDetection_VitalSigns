@@ -7,7 +7,7 @@
 
 void setup() {
     Serial.begin(115200);
-    xDataMutex = xSemaphoreCreateMutex(); // Tạo Mutex trước khi tạo Task
+    xDataMutex = xSemaphoreCreateMutex(); // tạo mutex trước task
     xI2CMutex  = xSemaphoreCreateMutex();
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
 
@@ -15,7 +15,7 @@ void setup() {
 #if SERIAL_OUTPUT_MODE != 2
     xTaskCreate(task_read_vitals,    "Vitals", 4096, NULL, 2, NULL);
 #endif
-    xTaskCreate(task_fall_detection, "Fall",   8192, NULL, 3, NULL); // mẫu 50 Hz nên ưu tiên cao hơn
+    xTaskCreate(task_fall_detection, "Fall",   8192, NULL, 3, NULL); // ưu tiên cao (50 Hz)
 #if FALL_MODE != 0 && SERIAL_OUTPUT_MODE != 2
     xTaskCreate(task_tinyml,         "TinyML", 8192, NULL, 2, NULL);
 #endif

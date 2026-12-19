@@ -3,7 +3,7 @@
 #include <string.h>
 #include <math.h>
 
-// Chưa train xong thì chưa có model_data.h, build vẫn phải qua
+// Chưa có model_data.h thì build vẫn qua
 #if __has_include("model_data.h")
 #include "model_data.h"
 #define HAVE_MODEL 1
@@ -19,20 +19,33 @@
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/schema/schema_generated.h"
 
-#define INFER_PERIOD_MS    500      // chu kỳ suy luận
+#define INFER_PERIOD_MS    250      // chu kỳ suy luận
 #define FALL_PROB_THRESH   0.8f     // xác suất tối thiểu để tính là ngã
-#define FALL_CONFIRM_COUNT 2        // phải báo ngã liên tiếp bấy nhiêu lần mới tính
-#define ARENA_SIZE         (60 * 1024)   // tăng nếu AllocateTensors() báo thiếu
+#define FALL_CONFIRM_COUNT 2        // số lần liên tiếp để xác nhận ngã
+#define ARENA_SIZE         (60 * 1024)   // tăng nếu AllocateTensors() thiếu
 
 alignas(16) static uint8_t tensor_arena[ARENA_SIZE];
 
-// Ring buffer chứa MODEL_WINDOW_SIZE mẫu gần nhất, thứ tự trục: ax, ay, az
+// Bộ đệm vòng chứa các mẫu gần nhất (ax, ay, az)
 static float ring[MODEL_WINDOW_SIZE][3];
-static int head = 0;      // vị trí ghi tiếp theo (cũng là mẫu cũ nhất khi đã đầy)
-static int filled = 0;    // số mẫu đã có (tối đa MODEL_WINDOW_SIZE)
+static int head = 0;      // vị trí ghi tiếp theo
+static int filled = 0;    // số mẫu đã có
 static portMUX_TYPE ring_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static volatile bool fall_flag = false;
+
+// Hoạt động gửi Node 2 (đã làm mượt)
+#define ACT_CONFIRM_COUNT 2          // số lần liên tiếp để đổi nhãn
+static volatile uint8_t activity_code = ACT_UNKNOWN;
+
+// Tên nhãn -> mã cố định
+static uint8_t activityFromLabel(const char *label) {
+    if (strcmp(label, "walk") == 0) return ACT_WALK;
+    if (strcmp(label, "idle") == 0) return ACT_IDLE;
+    if (strcmp(label, "transition") == 0) return ACT_TRANSITION;
+    if (strcmp(label, "fall") == 0) return ACT_FALL;
+    return ACT_UNKNOWN;
+}
 
 void tinyml_push_sample(float ax_g, float ay_g, float az_g) {
     portENTER_CRITICAL(&ring_mux);
@@ -45,6 +58,7 @@ void tinyml_push_sample(float ax_g, float ay_g, float az_g) {
 }
 
 bool tinyml_fall_detected() { return fall_flag; }
+uint8_t tinyml_activity() { return activity_code; }
 
 void task_tinyml(void *pvParameters) {
     // 1. Nạp model
@@ -56,7 +70,7 @@ void task_tinyml(void *pvParameters) {
         vTaskDelete(NULL);
     }
 
-    // 2. Tạo interpreter. AllOpsResolver có đủ mọi op, dễ nhất để bắt đầu
+    // 2. Tạo interpreter
     static tflite::AllOpsResolver resolver;
     static tflite::MicroInterpreter interpreter(model, resolver, tensor_arena,
                                                 ARENA_SIZE, &error_reporter);
@@ -74,7 +88,7 @@ void task_tinyml(void *pvParameters) {
         vTaskDelete(NULL);
     }
 
-    // Chỉ số nhãn "fall" lấy theo tên, không gõ cứng
+    // Chỉ số nhãn fall theo tên
     int fall_idx = -1;
     for (int i = 0; i < MODEL_NUM_LABELS; i++) {
         if (strcmp(MODEL_LABELS[i], "fall") == 0) fall_idx = i;
@@ -85,12 +99,14 @@ void task_tinyml(void *pvParameters) {
     }
     Serial.println("[TINYML] San sang");
 
-    int hits = 0;   // số lần liên tiếp model báo ngã
+    int hits = 0;   // số lần liên tiếp báo ngã
+    int cand_label = -1;   // nhãn ứng viên để làm mượt
+    int cand_count = 0;
 
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(INFER_PERIOD_MS));
 
-        // 3. Sao chép cửa sổ theo thứ tự thời gian (cũ nhất trước)
+        // 3. Sao chép cửa sổ (cũ nhất trước)
         static float win[MODEL_WINDOW_SIZE][3];
         bool ready;
         portENTER_CRITICAL(&ring_mux);
@@ -101,12 +117,9 @@ void task_tinyml(void *pvParameters) {
             }
         }
         portEXIT_CRITICAL(&ring_mux);
-        if (!ready) continue;   // chưa đủ 1 cửa sổ
+        if (!ready) continue;   // chưa đủ cửa sổ
 
-        // 4. Tạo 4 kênh giống ml/preprocess.py rồi lượng tử hóa int8:
-        //    kênh 0-2 = ax, ay, az trừ trung bình của cả cửa sổ (bỏ trọng lực)
-        //    kênh 3   = SVM tính từ giá trị gốc
-        //    tất cả chia cho MODEL_NORM_SCALE
+        // 4. 4 kênh như ml/preprocess.py: ax, ay, az trừ trung bình + SVM, chia NORM_SCALE, lượng tử int8
         float mean[3] = {0, 0, 0};
         for (int i = 0; i < MODEL_WINDOW_SIZE; i++) {
             for (int k = 0; k < 3; k++) mean[k] += win[i][k];
@@ -135,17 +148,29 @@ void task_tinyml(void *pvParameters) {
             continue;
         }
 
-        // 6. Lấy nhãn có điểm cao nhất
+        // 6. Nhãn có điểm cao nhất
         int best = 0;
         for (int i = 1; i < MODEL_NUM_LABELS; i++) {
             if (output->data.int8[i] > output->data.int8[best]) best = i;
         }
         float prob = (output->data.int8[best] - MODEL_OUTPUT_ZP) * MODEL_OUTPUT_SCALE;
 
-        // 7. Quyết định ngã: đúng nhãn fall, đủ xác suất, và liên tiếp đủ lần
+        // 7. Ngã: nhãn fall, đủ xác suất, đủ lần liên tiếp
         if (best == fall_idx && prob >= FALL_PROB_THRESH) hits++;
         else hits = 0;
         fall_flag = (hits >= FALL_CONFIRM_COUNT);
+
+        // Làm mượt nhãn hoạt động
+        if (best == cand_label) cand_count++;
+        else { cand_label = best; cand_count = 1; }
+        if (cand_count >= ACT_CONFIRM_COUNT) {
+            const uint8_t next_code = activityFromLabel(MODEL_LABELS[best]);
+            if (next_code != activity_code) {
+                activity_code = next_code;
+                // Nhãn đổi: gửi ESP-NOW ngay
+                if (xEspNowTaskHandle) xTaskNotifyGive(xEspNowTaskHandle);
+            }
+        }
 
 #if SERIAL_OUTPUT_MODE == 0
         Serial.printf("[TINYML] %s p=%.2f hits=%d%s\n",
@@ -154,10 +179,11 @@ void task_tinyml(void *pvParameters) {
     }
 }
 
-#else  // Chưa có model: các hàm rỗng để build vẫn qua
+#else  // Chưa có model: hàm rỗng
 
 void tinyml_push_sample(float, float, float) {}
 bool tinyml_fall_detected() { return false; }
+uint8_t tinyml_activity() { return ACT_UNKNOWN; }
 void task_tinyml(void *pvParameters) {
     Serial.println("[TINYML] Chua co model_data.h, task dung");
     vTaskDelete(NULL);

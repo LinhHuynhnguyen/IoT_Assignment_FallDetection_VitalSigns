@@ -1,10 +1,5 @@
-"""Đọc Serial từ Node 1 (SERIAL_OUTPUT_MODE 2), ghi CSV vào data/{label}_{person}_{nn}.csv.
-
-Ví dụ:
-    python collect_data.py --port COM5 --label walk --person A
-    python collect_data.py --port /dev/ttyACM0 --label fall --person A
-Dừng bằng Ctrl+C.
-"""
+"""Thu dữ liệu từ Node 1 (SERIAL_OUTPUT_MODE 2) vào data/{label}_{person}_{nn}.csv.
+Ví dụ: python collect_data.py --port COM5 --label walk --person A (Ctrl+C để dừng)"""
 import argparse
 import glob
 import os
@@ -28,13 +23,13 @@ def parse_args():
     return p.parse_args()
 
 def next_index(label, person):
-    """Số thứ tự file tiếp theo: đếm file đã có rồi cộng 1."""
+    """Số thứ tự file tiếp theo."""
     pattern = os.path.join(config.DATA_DIR, f"{label}_{person}_*.csv")
 
     return len(glob.glob(pattern)) + 1
 
 def parse_line(line, label):
-    """Trả về (time, ã, ay, az) nếu dòng đúng định dạng và nhãn, không thì None"""
+    """Trả về (time, ax, ay, az) nếu dòng hợp lệ, không thì None."""
     parts = line.strip().split(",")
     if len(parts) != 5 or parts[4] != label:
         return None
@@ -54,10 +49,10 @@ def main():
     path = os.path.join(config.DATA_DIR, f"{args.label}_{args.person}_{idx:02d}.csv")
 
     ser = serial.Serial(args.port, args.baud, timeout=1)
-    time.sleep(2)               # mở cổng có thể làm board reset, chờ nó chạy lại
-    ser.reset_input_buffer()    # bỏ các dòng log lúc boot
+    time.sleep(2)               # mở cổng có thể reset board
+    ser.reset_input_buffer()    # bỏ log lúc boot
 
-    ser.write(KEYS[args.label].encode())   # bắt đầu thu nhãn này
+    ser.write(KEYS[args.label].encode())   # bắt đầu thu
     print(f"Dang thu '{args.label}' -> {path}  (Ctrl+C de dung)")
 
     count = 0
@@ -76,7 +71,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        ser.write(STOP_KEY.encode())    # bảo board dừng in
+        ser.write(STOP_KEY.encode())    # dừng in
         ser.close()
 
     secs = count / config.SAMPLE_RATE_HZ

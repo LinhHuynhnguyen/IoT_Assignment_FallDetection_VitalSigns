@@ -3,24 +3,21 @@
 #define __CONFIG_H__
 
 // ---------- ESP-NOW ----------
-// MAC STA của Node 2 (do Node 2 in ra khi khởi động: "Node 2 STA MAC: ...").
-// Muốn thử broadcast thì đổi thành {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}.
-#define NODE2_MAC {0x10, 0x20, 0xBA, 0x06, 0x57, 0x94}  // Node 2: 10:20:BA:06:57:94
+// MAC STA của Node 2 (Node 2 in ra lúc khởi động); broadcast: FF:FF:FF:FF:FF:FF
+#define NODE2_MAC {0x10, 0x20, 0xBA, 0x06, 0x17, 0x90}  // 10:20:BA:06:17:90
 
-// Kênh WiFi dùng cho ESP-NOW. PHẢI trùng kênh Node 2.
-// ĐÃ CHỐT CẢ NHÓM: kênh 11. Router/hotspot phải đặt kênh cố định 11 (không để Auto).
-// Node 2 phát AP ở kênh 11 (web_server.cpp) nên chưa nối router vẫn cùng kênh.
+// Kênh ESP-NOW, phải trùng Node 2 (nhóm chốt kênh 11, router đặt cố định)
 #define ESPNOW_CHANNEL 11
 
-// Chu kỳ gửi gói bình thường (ms). Hợp đồng ghi 1-2 s; tạm để 500 ms để bù mất gói khi Node 2 bận WiFi (báo nhóm). Sự kiện ngã gửi ngay.
+// Chu kỳ gửi gói (ms); sự kiện ngã gửi ngay
 #define ESPNOW_SEND_PERIOD_MS 500
 
-// 1 = gửi dữ liệu giả (HR/SpO2 ngẫu nhiên) để B test nhận khi chưa có cảm biến thật
+// 1 = gửi dữ liệu giả (test khi chưa có cảm biến)
 #define USE_FAKE_DATA 0
 
 // ---------- I2C ----------
 #ifdef BOARD_C3_SUPERMINI
-// ESP32-C3 Super Mini: chân ghi số 4 (SDA) và 3 (SCL) trên board
+// C3 Super Mini
 #define I2C_SDA_PIN 4
 #define I2C_SCL_PIN 3
 #else
@@ -29,12 +26,12 @@
 #define I2C_SCL_PIN 12
 #endif
 
-// Số lần thử khởi tạo cảm biến (cách nhau 1 s) trước khi bỏ cuộc
+// Số lần thử khởi tạo cảm biến (cách 1 s)
 #define SENSOR_INIT_RETRIES 5
 
 // ---------- MAX30102 ----------
-#define FINGER_IR_THRESHOLD 15000   // IR dưới mức này = không có ngón tay (không tay ~800; hạ từ 50000 vì LED 0x1F yếu)
-#define HR_TIMEOUT_MS       8000    // quá lâu không có nhịp mới -> HR không hợp lệ (nới từ 5000 để HR không chớp về --)
+#define FINGER_IR_THRESHOLD 15000   // IR dưới mức này = không có ngón tay
+#define HR_TIMEOUT_MS       8000    // quá lâu không có nhịp mới -> HR không hợp lệ
 
 // ---------- MPU6050 / phát hiện ngã ----------
 #define MPU_SAMPLE_PERIOD_MS 20     // 50 Hz
@@ -43,19 +40,15 @@
 #define GYRO_CHANGE_THRESH   45.0f  // pha 3: đổi tư thế (deg/s)
 #define STILL_GYRO_THRESH    15.0f  // coi là nằm yên (deg/s)
 #define PHASE_WINDOW_MS      600    // thời gian chờ giữa các pha
-#define STILL_CHECK_MS       1000   // thời gian kiểm tra bất động sau pha 3
-#define GRACE_PERIOD_MS      5000   // thời gian ân hạn bấm nút hủy báo giả
+#define STILL_CHECK_MS       1000   // kiểm tra bất động sau pha 3
+#define GRACE_PERIOD_MS      5000   // ân hạn bấm nút hủy báo giả
 
 // ---------- Chế độ in Serial ----------
-// 0 = log trạng thái dễ đọc (mặc định)
-// 1 = in "ms,ax,ay,az,svm" mỗi mẫu 50 Hz để vẽ đồ thị (dùng tools/plot_svm.py)
-// 2 = thu dữ liệu có nhãn cho TinyML: in "time,ax,ay,az,label"
+// 0 = log dễ đọc, 1 = in ms,ax,ay,az,svm (vẽ đồ thị), 2 = thu dữ liệu có nhãn cho TinyML
 #define SERIAL_OUTPUT_MODE 0
 
 // ---------- Cách quyết định ngã ----------
-// 0 = chỉ dùng ngưỡng (thuật toán 3 pha hiện tại)
-// 1 = chỉ dùng TinyML
-// 2 = chạy cả hai, ngưỡng quyết định, TinyML chỉ in log để so sánh
-#define FALL_MODE 2
+// 0 = ngưỡng 3 pha, 1 = TinyML, 2 = cả hai (ngưỡng quyết định, TinyML chỉ log)
+#define FALL_MODE 1
 
 #endif

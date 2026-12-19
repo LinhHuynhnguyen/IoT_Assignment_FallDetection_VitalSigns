@@ -2,13 +2,16 @@
 #define __TINYML_H__
 #include "global.h"
 
-// Gọi mỗi mẫu 50 Hz từ task phát hiện ngã (đơn vị g)
+// Đẩy mẫu gia tốc (g) vào cửa sổ, gọi ở 50 Hz
 void tinyml_push_sample(float ax_g, float ay_g, float az_g);
 
-// Task suy luận: mỗi INFER_PERIOD_MS đưa cửa sổ gần nhất vào model
+// Task suy luận, chạy mỗi INFER_PERIOD_MS
 void task_tinyml(void *pvParameters);
 
-// true nếu model đang báo ngã (đã qua ngưỡng xác suất và đủ số lần liên tiếp)
+// Mã hoạt động đã làm mượt (ACT_*)
+uint8_t tinyml_activity();
+
+// true nếu model báo ngã (đủ xác suất, đủ số lần liên tiếp)
 bool tinyml_fall_detected();
 
 #endif

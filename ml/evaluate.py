@@ -1,4 +1,4 @@
-"""Đánh giá model Keras: độ chính xác, ma trận nhầm lẫn, so với thuật toán ngưỡng."""
+"""Đánh giá model Keras: accuracy, ma trận nhầm lẫn, so với ngưỡng."""
 import os
 
 import numpy as np
@@ -12,14 +12,14 @@ import config
 from preprocess import get_dataset
 
 FALL = config.LABELS.index("fall")
-# Cùng ngưỡng với firmware (config.h): rơi tự do rồi va đập trong một cửa sổ
+# Cùng ngưỡng với firmware (config.h)
 FREEFALL_G = 0.45
 IMPACT_G = 1.80
 
 
 def threshold_predict(X):
-    """Cách ngưỡng đơn giản trên cửa sổ: có đáy < FREEFALL_G rồi đỉnh >= IMPACT_G sau đó."""
-    svm = X[:, :, 3] * config.NORM_SCALE   # kenh SVM, doi lai don vi g: (N, WINDOW_SIZE)
+    """Ngưỡng: SVM <= FREEFALL_G rồi >= IMPACT_G."""
+    svm = X[:, :, 3] * config.NORM_SCALE   # kênh SVM đổi lại đơn vị g
     pred = []
     for s in svm:
         low = np.where(s <= FREEFALL_G)[0]

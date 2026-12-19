@@ -8,12 +8,12 @@
 
 Adafruit_MPU6050 mpu;
 
-// Nút BOOT (GPIO 0) làm nút hủy báo động giả
+// Nút hủy báo giả (BOOT)
 #ifndef CANCEL_BUTTON_PIN
 #define CANCEL_BUTTON_PIN 0
 #endif
 
-// Các pha của thuật toán phát hiện ngã
+// Các pha phát hiện ngã
 enum FallStage { STAGE_IDLE = 0, STAGE_FREEFALL, STAGE_IMPACT, STAGE_TILT };
 
 static void publishFall(uint8_t fall) {
@@ -21,11 +21,11 @@ static void publishFall(uint8_t fall) {
         glob_data.fall = fall;
         xSemaphoreGive(xDataMutex);
     }
-    // Đánh thức task ESP-NOW để gửi ngay, không chờ hết chu kỳ
+    // Gửi ngay
     if (xEspNowTaskHandle) xTaskNotifyGive(xEspNowTaskHandle);
 }
 
-// ---- LED báo ngã (NeoPixel hoặc LED thường, chọn bằng LED_IS_NEOPIXEL) ----
+// ---- LED báo ngã ----
 #if LED_IS_NEOPIXEL
 static Adafruit_NeoPixel led_strip(1, LED_FALL_PIN, NEO_GRB + NEO_KHZ800);
 #endif
@@ -39,7 +39,7 @@ static void initFallLed() {
 #endif
 }
 
-// Chỉ cập nhật khi trạng thái đổi (tránh gọi show() mỗi 20 ms)
+// Chỉ cập nhật khi đổi trạng thái
 static void setFallLed(bool on) {
     static int last = -1;
     if (last == (int)on) return;
@@ -83,7 +83,7 @@ void task_fall_detection(void *pvParameters) {
 
     FallStage stage = STAGE_IDLE;
     unsigned long stageStart = 0;
-    bool pending_fall = false;        // đang trong thời gian ân hạn chờ bấm nút hủy
+    bool pending_fall = false;        // đang chờ nút hủy
     unsigned long pending_start = 0;
     bool confirmed_fall = false;
     unsigned long lastPrintMs = 0;
@@ -91,10 +91,10 @@ void task_fall_detection(void *pvParameters) {
     const char* cur_label = nullptr;
 #endif
 #if FALL_MODE != 0
-    bool ml_prev = false;             // trạng thái báo ngã của TinyML ở vòng trước
+    bool ml_prev = false;             // báo ngã của TinyML vòng trước
 #endif
 
-    // Lấy mẫu đều 50 Hz (20 ms)
+    // Lấy mẫu 50 Hz
     TickType_t xLastWake = xTaskGetTickCount();
 
     while (1) {
@@ -124,11 +124,11 @@ void task_fall_detection(void *pvParameters) {
         float gyro_mag = sqrtf(gx * gx + gy * gy + gz * gz);
 
 #if FALL_MODE != 0
-        tinyml_push_sample(ax_g, ay_g, az_g);   // đưa mẫu vào cửa sổ của TinyML
+        tinyml_push_sample(ax_g, ay_g, az_g);   // đưa mẫu cho TinyML
 #endif
 
 #if SERIAL_OUTPUT_MODE == 1
-        // Dạng CSV để vẽ đồ thị SVM: ms,ax,ay,az,svm (đơn vị g)
+        // CSV: ms,ax,ay,az,svm
         Serial.printf("%lu,%.3f,%.3f,%.3f,%.3f\n", now, ax_g, ay_g, az_g, svm);
 #endif
 
@@ -146,11 +146,11 @@ void task_fall_detection(void *pvParameters) {
             Serial.printf("%lu,%.3f,%.3f,%.3f,%s\n", now, ax_g, ay_g, az_g, cur_label);
         }
         vTaskDelayUntil(&xLastWake, pdMS_TO_TICKS(MPU_SAMPLE_PERIOD_MS));
-        continue; // bỏ qua thuật toán ngã khi đang thu dữ liệu
+        continue; // bỏ qua phát hiện ngã khi thu dữ liệu
 #endif
 
 #if FALL_MODE != 1
-        // --- THUẬT TOÁN 3 PHA: rơi tự do -> va đập -> đổi tư thế -> bất động ---
+        // --- Thuật toán 3 pha: rơi tự do -> va đập -> đổi tư thế -> bất động ---
         if (!pending_fall && !confirmed_fall) {
             switch (stage) {
             case STAGE_IDLE:
@@ -166,7 +166,7 @@ void task_fall_detection(void *pvParameters) {
                     stageStart = now;
                     Serial.printf("[FALL] Trigger 2: va dap %.2f g\n", svm);
                 } else if (svm <= FREEFALL_G_THRESH) {
-                    stageStart = now; // còn đang rơi tự do -> gia hạn cửa sổ
+                    stageStart = now; // còn rơi tự do -> gia hạn
                 } else if (now - stageStart >= PHASE_WINDOW_MS) {
                     stage = STAGE_IDLE;
                 }
@@ -185,7 +185,7 @@ void task_fall_detection(void *pvParameters) {
                     if (gyro_mag <= STILL_GYRO_THRESH) {
                         pending_fall = true;
                         pending_start = now;
-                        publishFall(1); // báo Node 2 ngay, không chờ hết thời gian ân hạn
+                        publishFall(1); // báo Node 2 ngay
                         Serial.println("[FALL] NGHI NGO TE NGA! Bam nut BOOT trong 5s de huy neu bao gia");
 #if FALL_MODE == 2
                         Serial.printf("[CMP] Nguong bao nga | TinyML: %s\n",
@@ -202,11 +202,11 @@ void task_fall_detection(void *pvParameters) {
 #endif  // FALL_MODE != 1
 
 #if FALL_MODE != 0
-        // --- TINYML: phát hiện thời điểm model chuyển sang báo ngã ---
+        // --- TinyML: lúc model chuyển sang báo ngã ---
         bool ml_now = tinyml_fall_detected();
         if (ml_now && !ml_prev) {
 #if FALL_MODE == 1
-            // Chỉ dùng TinyML: coi như nghi ngờ ngã, vẫn có thời gian ân hạn + nút hủy
+            // Chỉ TinyML: nghi ngã, vẫn có ân hạn + nút hủy
             if (!pending_fall && !confirmed_fall) {
                 pending_fall = true;
                 pending_start = now;
@@ -214,7 +214,7 @@ void task_fall_detection(void *pvParameters) {
                 Serial.println("[FALL] TinyML NGHI NGO TE NGA! Bam nut BOOT trong 5s de huy neu bao gia");
             }
 #else
-            // Chạy cả hai: chỉ in log để so sánh, ngưỡng vẫn là bên quyết định
+            // Cả hai: chỉ log so sánh
             Serial.printf("[CMP] TinyML bao nga | nguong: %s\n",
                           (pending_fall || confirmed_fall) ? "da bao" : "chua bao");
 #endif
@@ -222,14 +222,14 @@ void task_fall_detection(void *pvParameters) {
         ml_prev = ml_now;
 #endif
 
-        // --- THỜI GIAN ÂN HẠN & NÚT HỦY ---
+        // --- Ân hạn & nút hủy ---
         if (pending_fall) {
             setFallLed((now / 200) % 2);
 
             if (digitalRead(CANCEL_BUTTON_PIN) == LOW) {
                 pending_fall = false;
                 setFallLed(false);
-                publishFall(0); // hủy -> báo Node 2 về bình thường
+                publishFall(0); // hủy -> báo bình thường
                 Serial.println("[FALL] DA HUY BAO DONG GIA BANG NUT NHAN");
                 vTaskDelay(pdMS_TO_TICKS(300)); // chống dội phím
                 xLastWake = xTaskGetTickCount();
@@ -238,11 +238,11 @@ void task_fall_detection(void *pvParameters) {
                 confirmed_fall = true;
                 setFallLed(true);
                 Serial.println("[FALL] XAC NHAN TE NGA KHAN CAP! Gui ESP-NOW ngay");
-                publishFall(1); // gửi ngay lập tức
+                publishFall(1); // gửi ngay
             }
         }
 
-        // Bấm BOOT để reset trạng thái sau khi đã xử lý sự cố
+        // BOOT: reset sau khi xử lý sự cố
         if (confirmed_fall && digitalRead(CANCEL_BUTTON_PIN) == LOW) {
             confirmed_fall = false;
             setFallLed(false);
